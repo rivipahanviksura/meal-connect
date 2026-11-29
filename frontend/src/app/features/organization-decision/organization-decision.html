@@ -42,6 +42,14 @@
             </li>
           }
         </ul>
+      } @else {
+        <p>No verification documents submitted.</p>
+      }
+
+      @if (selectedAction() === 'approve' && !canApproveDocuments()) {
+        <p role="alert">
+          All required verification documents must be reviewed and approved before approving the organization.
+        </p>
       }
 
       <h3>Decision Action</h3>
@@ -75,6 +83,12 @@
           (ngModelChange)="onReviewNoteChange($event)"
           [disabled]="submitting()"
         ></textarea>
+
+        @if (fieldErrors()['review_note']?.length) {
+          <p role="alert">
+            {{ fieldErrors()['review_note'].join(', ') }}
+          </p>
+        }
       </div>
 
       @if (!confirmRequested()) {

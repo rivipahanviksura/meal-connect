@@ -1,12 +1,14 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, Input, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, Input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   AdminDecisionValue,
+  ApiFieldError,
   DecisionAction,
   OrganizationApplicationDetail,
+  VerificationDocument,
 } from '../../core/models/navigation-account';
 import { OrganizationVerificationService } from '../../core/services/organization-verification.service';
 
@@ -34,6 +36,15 @@ export class OrganizationDecision implements OnInit {
   protected selectedAction = signal<DecisionAction>('approve');
   protected reviewNote = signal('');
   protected confirmRequested = signal(false);
+
+  protected readonly canApproveDocuments = computed(() => {
+    const docs = this.application()?.documents ?? [];
+    if (docs.length === 0) {
+      return false;
+    }
+
+    return docs.every((doc) => this.isDocumentApproved(doc));
+  });
 
   private resolvedId: number | string | null = null;
 
@@ -82,6 +93,32 @@ export class OrganizationDecision implements OnInit {
     return 'request_corrections';
   }
 
+  private isDocumentApproved(doc: VerificationDocument): boolean {
+    const rawStatus = (
+      doc.review_status ??
+      doc.status ??
+      ''
+    )
+      .toString()
+      .trim()
+      .toLowerCase();
+
+    return rawStatus === 'approved' || rawStatus === 'verified';
+  }
+
+  private validateBeforeDecision(): string | null {
+    const trimmedNote = this.reviewNote().trim();
+    if (trimmedNote.length < MIN_REVIEW_NOTE_LENGTH) {
+      return `Please enter a review note of at least ${MIN_REVIEW_NOTE_LENGTH} characters for all decisions.`;
+    }
+
+    if (this.selectedAction() === 'approve' && !this.canApproveDocuments()) {
+      return 'All required verification documents must be reviewed and approved before approving the organization.';
+    }
+
+    return null;
+  }
+
   private resetConfirmation(): void {
     if (this.confirmRequested()) {
       this.confirmRequested.set(false);
@@ -96,11 +133,9 @@ export class OrganizationDecision implements OnInit {
     this.successMessage.set(null);
     this.fieldErrors.set({});
 
-    const trimmedNote = this.reviewNote().trim();
-    if (trimmedNote.length < MIN_REVIEW_NOTE_LENGTH) {
-      this.errorMessage.set(
-        `Please enter a review note of at least ${MIN_REVIEW_NOTE_LENGTH} characters for all decisions.`
-      );
+    const validationError = this.validateBeforeDecision();
+    if (validationError) {
+      this.errorMessage.set(validationError);
       return;
     }
 
@@ -116,15 +151,14 @@ export class OrganizationDecision implements OnInit {
       return;
     }
 
-    const trimmedNote = this.reviewNote().trim();
-    if (trimmedNote.length < MIN_REVIEW_NOTE_LENGTH) {
-      this.errorMessage.set(
-        `Please enter a review note of at least ${MIN_REVIEW_NOTE_LENGTH} characters for all decisions.`
-      );
+    const validationError = this.validateBeforeDecision();
+    if (validationError) {
+      this.errorMessage.set(validationError);
       this.confirmRequested.set(false);
       return;
     }
 
+    const trimmedNote = this.reviewNote().trim();
     this.submitting.set(true);
     this.errorMessage.set(null);
     this.successMessage.set(null);
@@ -142,10 +176,10 @@ export class OrganizationDecision implements OnInit {
         this.confirmRequested.set(false);
         this.reviewNote.set('');
 
-        const updatedStatus = decisionRes?.data?.verification_status ?? decision;
+        const updatedStatus = decisionRes?.data?.status ?? decision;
         this.successMessage.set(
           decisionRes?.message ||
-            `Decision "${decision}" submitted successfully (Status: ${updatedStatus}).`
+          `Decision "${decision}" submitted successfully (Status: ${updatedStatus}).`
         );
         this.loadApplication();
       },
@@ -169,29 +203,60 @@ export class OrganizationDecision implements OnInit {
   ): { message: string; fields: Record<string, string[]> } {
     const httpErr = err instanceof HttpErrorResponse ? err : null;
     const status = httpErr?.status ?? (err as { status?: number } | null)?.status;
+
+    const normalizedErr =
+      err && typeof err === 'object' && 'fields' in err && Array.isArray((err as { fields?: unknown }).fields)
+        ? (err as {
+          message?: string;
+          code?: string;
+          fields: ApiFieldError[];
+          originalError?: unknown;
+        })
+        : null;
+
+    const sourceHttpErr =
+      httpErr ??
+      (normalizedErr?.originalError instanceof HttpErrorResponse
+        ? normalizedErr.originalError
+        : null);
+
     const payload =
-      httpErr?.error ?? (err as { error?: unknown } | null)?.error ?? err;
+      sourceHttpErr?.error ?? (err as { error?: unknown } | null)?.error ?? err;
 
     const errObj =
       payload && typeof payload === 'object'
         ? ((payload as { error?: Record<string, unknown> }).error ??
-            (payload as Record<string, unknown>))
+          (payload as Record<string, unknown>))
         : null;
 
-    const code = typeof errObj?.['code'] === 'string' ? errObj['code'] : undefined;
+    const code =
+      normalizedErr?.code ??
+      (typeof errObj?.['code'] === 'string' ? errObj['code'] : undefined);
+
     const rawMsg =
-      typeof errObj?.['message'] === 'string' && errObj['message'].trim().length > 0
+      (normalizedErr?.message && normalizedErr.message.trim().length > 0
+        ? normalizedErr.message.trim()
+        : undefined) ??
+      (typeof errObj?.['message'] === 'string' && errObj['message'].trim().length > 0
         ? errObj['message'].trim()
-        : undefined;
+        : undefined);
 
     const fields: Record<string, string[]> = {};
-    const rawFields = errObj?.['fields'];
-    if (rawFields && typeof rawFields === 'object') {
-      for (const [key, val] of Object.entries(rawFields as Record<string, unknown>)) {
-        if (Array.isArray(val)) {
-          fields[key] = val.map((item) => String(item));
-        } else if (typeof val === 'string') {
-          fields[key] = [val];
+    const rawFields = normalizedErr?.fields ?? errObj?.['fields'];
+
+    if (Array.isArray(rawFields)) {
+      for (const item of rawFields) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          typeof (item as ApiFieldError).field === 'string' &&
+          typeof (item as ApiFieldError).message === 'string'
+        ) {
+          const fieldName = (item as ApiFieldError).field.trim();
+          const fieldMessage = (item as ApiFieldError).message.trim();
+          if (fieldName && fieldMessage) {
+            fields[fieldName] = [...(fields[fieldName] ?? []), fieldMessage];
+          }
         }
       }
     }

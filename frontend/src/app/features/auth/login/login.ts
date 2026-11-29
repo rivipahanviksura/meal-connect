@@ -13,6 +13,8 @@ import { RegistrationApi } from '../services/registration-api';
 import { ApplicationResume, type SavedDraft } from '../services/application-resume';
 import { Router } from '@angular/router';
 
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+
 @Component({
   selector: 'app-login',
   imports: [ReactiveFormsModule],
@@ -32,6 +34,8 @@ export class Login {
   });
   private readonly registrationApi = inject(RegistrationApi);
   private readonly destroyRef = inject(DestroyRef);
+
+  private readonly navigationSession = inject(NavigationSessionService);
 
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
@@ -78,6 +82,29 @@ export class Login {
     }).pipe(
       switchMap(({ data }) => {
         this.form.controls.password.reset();
+
+
+        if (data.user.role === 'admin') {
+          if (data.access_token) {
+            window.localStorage.setItem('access_token', data.access_token);
+          }
+
+          const userRecord = data.user as Record<string, unknown>;
+          const rawId = Number(userRecord['id'] ?? userRecord['user_id'] ?? 0);
+          const userId = Number.isSafeInteger(rawId) && rawId > 0 ? rawId : 0;
+          const isActive =
+            typeof userRecord['is_active'] === 'boolean' ? userRecord['is_active'] : true;
+
+          this.navigationSession.setAuthenticatedAccount({
+            userId,
+            role: 'admin',
+            isActive,
+          });
+
+          return of('Credentials verified.');
+        }
+
+
 
         if (data.user.role !== 'business_staff' && data.user.role !== 'ngo_staff') {
           return of('Credentials verified.');

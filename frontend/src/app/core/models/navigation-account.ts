@@ -130,25 +130,38 @@ export interface DecisionRequestPayload {
   review_note: string;
 }
 
-export interface DecisionResponsePayload {
-  data?: {
-    application_id?: number | string;
-    verification_status?: VerificationStatus | string;
-    review_note?: string | null;
-    message?: string;
-  };
+export interface AdminDecisionResponseData {
+  application_id?: number | string;
+  organization_id?: number | string;
+  status: VerificationStatus | string;
+  review_note?: string | null;
   message?: string;
+  updated_at?: string;
+}
+
+export interface AdminDecisionResponse {
+  success?: boolean;
+  data: AdminDecisionResponseData;
+  message?: string;
+}
+
+export type DecisionResponsePayload = AdminDecisionResponse;
+
+export interface ApiFieldError {
+  field: string;
+  message: string;
+  code: string;
 }
 
 export interface ApiErrorBody {
   code?: string;
   message?: string;
-  fields?: Record<string, string[] | string>;
+  fields?: ApiFieldError[];
 }
 
 export interface ApiErrorEnvelope {
   error?: ApiErrorBody;
   code?: string;
   message?: string;
-  fields?: Record<string, string[] | string>;
+  fields?: ApiFieldError[];
 }

@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { OrganizationDecision } from './organization-decision';
 import { OrganizationVerificationService } from '../../core/services/organization-verification.service';
 import {
-  DecisionResponsePayload,
+  AdminDecisionResponse,
   NavigationSession,
   OrganizationApplicationDetail,
 } from '../../core/models/navigation-account';
@@ -23,7 +23,7 @@ describe('OrganizationDecision', () => {
     resubmitApplication: ReturnType<typeof vi.fn>;
   };
 
-  const mockApplication: OrganizationApplicationDetail = {
+  const approvedApplication: OrganizationApplicationDetail = {
     application_id: 101,
     id: 101,
     organization_id: 12,
@@ -35,7 +35,7 @@ describe('OrganizationDecision', () => {
       {
         document_id: 1,
         original_filename: 'registration.pdf',
-        review_status: 'submitted',
+        review_status: 'approved',
       },
     ],
     status_history: [],
@@ -63,7 +63,7 @@ describe('OrganizationDecision', () => {
 
   beforeEach(async () => {
     verificationServiceMock = {
-      getApplicationById: vi.fn().mockReturnValue(of(mockApplication)),
+      getApplicationById: vi.fn().mockReturnValue(of(approvedApplication)),
       submitDecision: vi.fn(),
       getMyApplications: vi.fn(),
       resubmitApplication: vi.fn(),
@@ -100,7 +100,7 @@ describe('OrganizationDecision', () => {
   it('renders backend status history fields (new_status, change_reason, changed_by_name, changed_at)', () => {
     verificationServiceMock.getApplicationById.mockReturnValue(
       of({
-        ...mockApplication,
+        ...approvedApplication,
         status_history: [
           {
             id: 501,
@@ -123,6 +123,41 @@ describe('OrganizationDecision', () => {
     expect(host.textContent).toContain('2026-11-27T10:30:00Z');
   });
 
+  it('blocks approval when required documents are not all approved', () => {
+    verificationServiceMock.getApplicationById.mockReturnValue(
+      of({
+        ...approvedApplication,
+        documents: [
+          {
+            document_id: 1,
+            original_filename: 'registration.pdf',
+            review_status: 'submitted',
+          },
+        ],
+      })
+    );
+
+    const localFixture = TestBed.createComponent(OrganizationDecision);
+    localFixture.detectChanges();
+
+    const host = localFixture.nativeElement as HTMLElement;
+    const textarea = host.querySelector('#decision-review-note') as HTMLTextAreaElement;
+    textarea.value = validReviewNote;
+    textarea.dispatchEvent(new Event('input'));
+    localFixture.detectChanges();
+
+    const confirmBtn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Review & Confirm')
+    );
+    confirmBtn?.click();
+    localFixture.detectChanges();
+
+    expect(host.textContent).toContain(
+      'All required verification documents must be reviewed and approved before approving the organization.'
+    );
+    expect(verificationServiceMock.submitDecision).not.toHaveBeenCalled();
+  });
+
   it('requires at least 10 characters for review_note even when approving', () => {
     const host = fixture.nativeElement as HTMLElement;
     clickButtonByText('Approve');
@@ -133,11 +168,11 @@ describe('OrganizationDecision', () => {
     expect(verificationServiceMock.submitDecision).not.toHaveBeenCalled();
   });
 
-  it('approves an organization application with decision and review_note after confirmation', () => {
-    const response: DecisionResponsePayload = {
+  it('approves an organization application with decision and review_note using data.status', () => {
+    const response: AdminDecisionResponse = {
       data: {
         application_id: 101,
-        verification_status: 'approved',
+        status: 'approved',
         review_note: validReviewNote,
       },
       message: 'Decision "approved" submitted successfully.',
@@ -162,7 +197,7 @@ describe('OrganizationDecision', () => {
       of({
         data: {
           application_id: 101,
-          verification_status: 'rejected',
+          status: 'rejected',
           review_note: 'Incomplete registration certificate provided.',
         },
       })
@@ -184,7 +219,7 @@ describe('OrganizationDecision', () => {
       of({
         data: {
           application_id: 101,
-          verification_status: 'request_corrections',
+          status: 'request_corrections',
           review_note: 'Please upload a clearer tax registration document.',
         },
       })
@@ -213,7 +248,7 @@ describe('OrganizationDecision', () => {
   });
 
   it('prevents duplicate submissions while a request is in flight', () => {
-    const pending$ = new Subject<DecisionResponsePayload>();
+    const pending$ = new Subject<AdminDecisionResponse>();
     verificationServiceMock.submitDecision.mockReturnValue(pending$.asObservable());
 
     setReviewNote(validReviewNote);
@@ -251,7 +286,7 @@ describe('OrganizationDecision', () => {
     );
   });
 
-  it('handles 409 conflicting decision responses with structured error feedback', () => {
+  it('handles 409 conflicting decision responses with array field errors', () => {
     verificationServiceMock.submitDecision.mockReturnValue(
       throwError(
         () =>
@@ -261,7 +296,13 @@ describe('OrganizationDecision', () => {
               error: {
                 code: 'DECISION_CONFLICT',
                 message: 'Application was already reviewed by another admin.',
-                fields: { status: ['Already approved'] },
+                fields: [
+                  {
+                    field: 'status',
+                    message: 'Already approved',
+                    code: 'CONFLICT',
+                  },
+                ],
               },
             },
           })
