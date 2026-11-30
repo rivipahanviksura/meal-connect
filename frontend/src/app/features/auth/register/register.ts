@@ -52,6 +52,38 @@ function passwordsMatch(
     : { passwordMismatch: true };
 }
 
+function trimmedNameLength(
+  control: AbstractControl
+): ValidationErrors | null {
+  const value = typeof control.value === 'string'
+    ? control.value.trim()
+    : '';
+
+  if (!value) {
+    return null;
+  }
+
+  if (value.length < 2) {
+    return {
+      minlength: {
+        requiredLength: 2,
+        actualLength: value.length,
+      },
+    };
+  }
+
+  if (value.length > 100) {
+    return {
+      maxlength: {
+        requiredLength: 100,
+        actualLength: value.length,
+      },
+    };
+  }
+
+  return null;
+}
+
 function registrationDateValidator(
   control: AbstractControl
 ): ValidationErrors | null {
@@ -137,8 +169,7 @@ export class Register {
         validators: [
           Validators.required,
           Validators.pattern(/\S/),
-          Validators.minLength(2),
-          Validators.maxLength(100)
+          trimmedNameLength
         ]
       }),
 
@@ -147,8 +178,7 @@ export class Register {
         validators: [
           Validators.required,
           Validators.pattern(/\S/),
-          Validators.minLength(2),
-          Validators.maxLength(100)
+          trimmedNameLength
         ]
       }),
 
@@ -180,8 +210,8 @@ export class Register {
   );
 
   readonly businessForm = new FormGroup({
-    businessName: requiredText(),
-    registrationNumber: requiredText(),
+    businessName: requiredText(180),
+    registrationNumber: requiredText(100),
 
     businessType: new FormControl('', {
       nonNullable: true,
@@ -189,7 +219,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     pickupLocation: requiredText(),
 
     contactEmail: new FormControl('', {
@@ -205,8 +235,8 @@ export class Register {
   });
 
   readonly ngoForm = new FormGroup({
-    ngoName: requiredText(),
-    registrationNumber: requiredText(),
+    ngoName: requiredText(180),
+    registrationNumber: requiredText(100),
     registrationAuthority: requiredText(180),
 
     registrationDate: new FormControl('', {
@@ -218,7 +248,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     operatingArea: requiredText(),
 
     contactEmail: new FormControl('', {
