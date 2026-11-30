@@ -1,0 +1,478 @@
+<section class="create-donation-page" aria-labelledby="create-donation-title">
+  <div class="create-donation-container">
+    <header class="create-donation-heading">
+      <p class="eyebrow">Restaurant</p>
+      <h1 id="create-donation-title">Create a food donation listing</h1>
+      <p>
+        Describe the surplus food your business can donate. Approved NGOs see published listings and
+        request a pickup.
+      </p>
+      <p class="required-note">
+        <span class="required-marker" aria-hidden="true">*</span>
+        Required fields. Other fields are optional, but the more you tell NGOs about the food, the
+        safer the collection.
+      </p>
+    </header>
+
+    @if (savedDonation(); as donation) {
+      <div class="mc-feedback mc-feedback--success saved-feedback" role="status">
+        <p class="mc-feedback__title">Listing saved as {{ savedStatusLabel() }}.</p>
+        <p class="mc-feedback__message">
+          “{{ donation.title }}” was saved with reference #{{ donation.donation_id }}.
+          @if (donation.status === 'draft') {
+            Drafts are visible only to your organization. Publish it from My Donations when NGOs
+            should be able to request it.
+          } @else {
+            Approved NGOs can now find it under Browse Donations and request a pickup.
+          }
+        </p>
+        <div class="saved-actions">
+          <button type="button" class="secondary-action" (click)="createAnother()">
+            Create another listing
+          </button>
+          <a class="text-link" routerLink="/restaurant/donations"> Go to My Donations </a>
+        </div>
+      </div>
+    } @else {
+      @if (!accessToken()) {
+        <div class="mc-feedback mc-feedback--warning" role="status">
+          <p class="mc-feedback__title">Sign in required</p>
+          <p class="mc-feedback__message">
+            You need an approved restaurant account to save a listing.
+            <a class="text-link" routerLink="/login">Sign in</a>
+          </p>
+        </div>
+      }
+
+      <form class="mc-form donation-form" [formGroup]="form" (ngSubmit)="save('draft')" novalidate>
+        @if (submitError(); as message) {
+          <div class="mc-feedback mc-feedback--error" role="alert">
+            <p class="mc-feedback__title">The listing was not saved</p>
+            <p class="mc-feedback__message">{{ message }}</p>
+          </div>
+        }
+
+        @if (invalidFields().length > 0) {
+          <div class="mc-feedback mc-feedback--error" role="alert" id="validation-summary">
+            <p class="mc-feedback__title">
+              Please correct {{ invalidFields().length }}
+              {{ invalidFields().length === 1 ? 'field' : 'fields' }} before saving
+            </p>
+            <ul class="invalid-field-list">
+              @for (name of invalidFields(); track name) {
+                <li>
+                  <a class="text-link" href="#{{ fieldId(name) }}">{{ labelFor(name) }}</a>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+
+        <fieldset class="form-section">
+          <legend>Food details</legend>
+          <p class="form-section__description">
+            Tell NGOs what the food is, how much there is and how to handle it.
+          </p>
+
+          <div class="mc-form-grid">
+            <!-- Listing title -->
+            <div class="mc-field mc-field--full">
+              <label class="mc-field__label" for="donation-title">
+                Listing title
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-title"
+                type="text"
+                formControlName="title"
+                autocomplete="off"
+                [maxlength]="limits.title"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('title') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('title')"
+              />
+              <p class="mc-field__hint" id="donation-title-hint">
+                A short, recognisable name, e.g. “Vegetable rice packets (lunch)”. Up to
+                {{ limits.title }} characters.
+              </p>
+              @if (errorFor('title'); as message) {
+                <p class="mc-field__error" id="donation-title-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Food category -->
+            <div class="mc-field">
+              <label class="mc-field__label" for="donation-category">
+                Food category
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <select
+                class="mc-field__select"
+                id="donation-category"
+                formControlName="category"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('category') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('category')"
+              >
+                <option value="">Select a food category</option>
+                @for (item of categories; track item.value) {
+                  <option [value]="item.value">{{ item.label }}</option>
+                }
+              </select>
+              <p class="mc-field__hint" id="donation-category-hint">
+                Choose the closest match. NGOs filter listings by category.
+              </p>
+              @if (errorFor('category'); as message) {
+                <p class="mc-field__error" id="donation-category-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Total quantity -->
+            <div class="mc-field">
+              <label class="mc-field__label" for="donation-total-quantity">
+                Total quantity
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-total-quantity"
+                type="number"
+                inputmode="decimal"
+                formControlName="totalQuantity"
+                min="0.01"
+                max="9999999999.99"
+                step="0.01"
+                placeholder="e.g. 50 or 12.5"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('totalQuantity') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('totalQuantity')"
+              />
+              <p class="mc-field__hint" id="donation-total-quantity-hint">
+                The full amount you are donating. Numbers greater than 0 with up to two decimal
+                places.
+              </p>
+              @if (errorFor('totalQuantity'); as message) {
+                <p class="mc-field__error" id="donation-total-quantity-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Quantity unit -->
+            <div class="mc-field">
+              <label class="mc-field__label" for="donation-quantity-unit">
+                Quantity unit
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-quantity-unit"
+                type="text"
+                formControlName="quantityUnit"
+                list="donation-quantity-unit-options"
+                autocomplete="off"
+                [maxlength]="limits.quantityUnit"
+                placeholder="e.g. portions, kg, packs"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('quantityUnit') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('quantityUnit')"
+              />
+              <datalist id="donation-quantity-unit-options">
+                @for (unit of quantityUnitSuggestions; track unit) {
+                  <option [value]="unit"></option>
+                }
+              </datalist>
+              <p class="mc-field__hint" id="donation-quantity-unit-hint">
+                The unit for the quantity above. Use one unit per listing; NGOs see “50 portions”
+                rather than mixed units.
+              </p>
+              @if (errorFor('quantityUnit'); as message) {
+                <p class="mc-field__error" id="donation-quantity-unit-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Other category description -->
+            @if (form.controls.category.value === 'other') {
+              <div class="mc-field mc-field--full">
+                <label class="mc-field__label" for="donation-custom-category">
+                  Describe the food category
+                  <span class="required-marker" aria-hidden="true">*</span>
+                </label>
+                <input
+                  class="mc-field__input"
+                  id="donation-custom-category"
+                  type="text"
+                  formControlName="customCategory"
+                  autocomplete="off"
+                  [maxlength]="limits.category"
+                  placeholder="e.g. Cooked seafood dishes"
+                  aria-required="true"
+                  [attr.aria-invalid]="isInvalid('customCategory') ? 'true' : null"
+                  [attr.aria-describedby]="describedBy('customCategory')"
+                />
+                <p class="mc-field__hint" id="donation-custom-category-hint">
+                  A short description of the type of food. Up to {{ limits.category }} characters.
+                </p>
+                @if (errorFor('customCategory'); as message) {
+                  <p class="mc-field__error" id="donation-custom-category-error" role="alert">
+                    {{ message }}
+                  </p>
+                }
+              </div>
+            }
+
+            <!-- Description -->
+            <div class="mc-field mc-field--full">
+              <label class="mc-field__label" for="donation-description">
+                Description (optional)
+              </label>
+              <textarea
+                class="mc-field__textarea"
+                id="donation-description"
+                formControlName="description"
+                rows="4"
+                [maxlength]="limits.description"
+                placeholder="e.g. 50 vegetable rice packets cooked for today's lunch service, packed in sealed containers"
+                [attr.aria-invalid]="isInvalid('description') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('description')"
+              ></textarea>
+              <p class="mc-field__hint" id="donation-description-hint">
+                What the food is, how it was prepared, how it is packed and anything an NGO should
+                know before collecting.
+              </p>
+              @if (errorFor('description'); as message) {
+                <p class="mc-field__error" id="donation-description-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Allergen information -->
+            <div class="mc-field mc-field--full">
+              <label class="mc-field__label" for="donation-allergen-info">
+                Allergen information (if known)
+              </label>
+              <textarea
+                class="mc-field__textarea"
+                id="donation-allergen-info"
+                formControlName="allergenInfo"
+                rows="3"
+                [maxlength]="limits.allergenInfo"
+                placeholder="e.g. Contains soy and gluten. May contain traces of peanuts."
+                [attr.aria-invalid]="isInvalid('allergenInfo') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('allergenInfo')"
+              ></textarea>
+              <p class="mc-field__hint" id="donation-allergen-info-hint">
+                List the allergens you know about (for example gluten, dairy, eggs, soy, peanuts,
+                tree nuts, fish, shellfish, sesame). Write “none known” if the food has no known
+                allergens.
+              </p>
+              @if (errorFor('allergenInfo'); as message) {
+                <p class="mc-field__error" id="donation-allergen-info-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Storage instructions -->
+            <div class="mc-field mc-field--full">
+              <label class="mc-field__label" for="donation-storage-instructions">
+                Storage instructions (optional)
+              </label>
+              <textarea
+                class="mc-field__textarea"
+                id="donation-storage-instructions"
+                formControlName="storageInstructions"
+                rows="3"
+                [maxlength]="limits.storageInstructions"
+                placeholder="e.g. Keep refrigerated below 5°C and consume within 4 hours of collection"
+                [attr.aria-invalid]="isInvalid('storageInstructions') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('storageInstructions')"
+              ></textarea>
+              <p class="mc-field__hint" id="donation-storage-instructions-hint">
+                How to keep the food safe before and after pickup, including any temperature or time
+                limits.
+              </p>
+              @if (errorFor('storageInstructions'); as message) {
+                <p class="mc-field__error" id="donation-storage-instructions-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Prepared time -->
+            <div class="mc-field">
+              <label class="mc-field__label" for="donation-prepared-at">
+                Prepared time (if known)
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-prepared-at"
+                type="datetime-local"
+                formControlName="preparedAt"
+                [attr.aria-invalid]="isInvalid('preparedAt') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('preparedAt')"
+              />
+              <p class="mc-field__hint" id="donation-prepared-at-hint">
+                When the food was cooked or prepared. Cannot be later than the pickup deadline.
+              </p>
+              @if (errorFor('preparedAt'); as message) {
+                <p class="mc-field__error" id="donation-prepared-at-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>Availability and pickup</legend>
+          <p class="form-section__description">
+            When the food can be collected and where from. Listings that pass their pickup deadline
+            are hidden from NGOs.
+          </p>
+
+          <div class="mc-form-grid">
+            <!-- Available from -->
+            <div class="mc-field">
+              <label class="mc-field__label" for="donation-available-from">
+                Available from
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-available-from"
+                type="datetime-local"
+                formControlName="availableFrom"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('availableFrom') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('availableFrom')"
+              />
+              <p class="mc-field__hint" id="donation-available-from-hint">
+                From when the food is ready for collection.
+              </p>
+              @if (errorFor('availableFrom'); as message) {
+                <p class="mc-field__error" id="donation-available-from-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Pickup deadline -->
+            <div class="mc-field">
+              <label class="mc-field__label" for="donation-pickup-deadline">
+                Pickup deadline
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-pickup-deadline"
+                type="datetime-local"
+                formControlName="pickupDeadline"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('pickupDeadline') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('pickupDeadline')"
+              />
+              <p class="mc-field__hint" id="donation-pickup-deadline-hint">
+                The latest time an NGO can collect. Must be later than “Available from” and in the
+                future to publish.
+              </p>
+              @if (errorFor('pickupDeadline'); as message) {
+                <p class="mc-field__error" id="donation-pickup-deadline-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Pickup address -->
+            <div class="mc-field mc-field--full">
+              <label class="mc-field__label" for="donation-pickup-address">
+                Pickup address
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-pickup-address"
+                type="text"
+                formControlName="pickupAddress"
+                autocomplete="street-address"
+                [maxlength]="limits.pickupAddress"
+                placeholder="e.g. 12 Main Street, rear kitchen entrance"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('pickupAddress') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('pickupAddress')"
+              />
+              <p class="mc-field__hint" id="donation-pickup-address-hint">
+                The exact collection point, including any entrance or contact instructions. Up to
+                {{ limits.pickupAddress }} characters.
+              </p>
+              @if (errorFor('pickupAddress'); as message) {
+                <p class="mc-field__error" id="donation-pickup-address-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+
+            <!-- Pickup city -->
+            <div class="mc-field mc-field--full">
+              <label class="mc-field__label" for="donation-pickup-city">
+                Pickup city
+                <span class="required-marker" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="mc-field__input"
+                id="donation-pickup-city"
+                type="text"
+                formControlName="pickupCity"
+                autocomplete="address-level2"
+                [maxlength]="limits.pickupCity"
+                placeholder="e.g. Colombo"
+                aria-required="true"
+                [attr.aria-invalid]="isInvalid('pickupCity') ? 'true' : null"
+                [attr.aria-describedby]="describedBy('pickupCity')"
+              />
+              <p class="mc-field__hint" id="donation-pickup-city-hint">
+                The city or town where the food is collected. NGOs search listings by city.
+              </p>
+              @if (errorFor('pickupCity'); as message) {
+                <p class="mc-field__error" id="donation-pickup-city-error" role="alert">
+                  {{ message }}
+                </p>
+              }
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="form-actions">
+          <button
+            type="submit"
+            class="secondary-action"
+            [disabled]="isSaving() !== null || !accessToken()"
+          >
+            {{ isSaving() === 'draft' ? 'Saving…' : 'Save as draft' }}
+          </button>
+          <button
+            type="button"
+            class="primary-action"
+            [disabled]="isSaving() !== null || !accessToken()"
+            (click)="save('available')"
+          >
+            {{ isSaving() === 'available' ? 'Publishing…' : 'Save and publish' }}
+          </button>
+          <a class="text-link cancel-link" routerLink="/restaurant/donations"> Cancel </a>
+        </div>
+        <p class="action-guidance">
+          <strong>Save as draft</strong> keeps the listing private to your organization.
+          <strong>Save and publish</strong> makes it visible to approved NGOs straight away.
+        </p>
+      </form>
+    }
+  </div>
+</section>

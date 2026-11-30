@@ -1,6 +1,8 @@
 
 import { Routes } from '@angular/router';
 
+import { navigationAccessGuard } from './core/guards/navigation-access.guard';
+
 export const routes: Routes = [
   {
     path: '',
@@ -22,6 +24,17 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/auth/register/register')
         .then(m => m.Register)
+  },
+
+  // Restaurant: create a surplus-food donation listing (Surplus Food Listings
+  // and Discovery). Requires an approved restaurant membership.
+  {
+    path: 'restaurant/donations/create',
+    title: 'Create Donation | Meal Connect',
+    canActivate: [navigationAccessGuard(['business_staff'])],
+    loadComponent: () =>
+      import('./features/donations/create-donation/create-donation')
+        .then(m => m.CreateDonation)
   },
 
   {
