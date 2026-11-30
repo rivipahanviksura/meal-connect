@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import type { CreateApplicationRequest } from '../services/registration-api';
+import { ApplicationResume } from '../services/application-resume';
 import { Register, type SelectedVerificationDocument } from './register';
 import { provideHttpClient } from '@angular/common/http';
 import {
@@ -262,6 +263,12 @@ describe('Register', () => {
         representativeDesignation: 'Owner',
       });
 
+      const foodPremises = new File(['premises certificate'], 'premises.pdf', {
+        type: 'application/pdf',
+      });
+      const tradeLicence = new File(['trade licence'], 'licence.pdf', {
+        type: 'application/pdf',
+      });
       const certificate = startSubmission(http, page, {
         organization_type: 'business',
         business_subtype: businessType,
@@ -274,7 +281,11 @@ describe('Register', () => {
         address_line: '20 Example Street',
         city: 'Colombo',
         representative_name: 'Demo Applicant',
-      });
+      }, [
+        { type: 'food_premises_certificate', file: foodPremises },
+        { type: 'trade_licence', file: tradeLicence },
+      ]);
+      expect(certificate.name).toBe('certificate.pdf');
 
       expectSubmittedApplication(http, page, certificate);
     },
@@ -283,23 +294,26 @@ describe('Register', () => {
   function expectSubmittedApplication(
     http: HttpTestingController,
     page: HTMLElement,
-    certificate: File,
+    _certificate: File,
   ): void {
-    const upload = http.expectOne({
+    const documents = [...component.selectedDocuments()];
+    const documentEndpoint = {
       method: 'POST',
       url: '/api/v1/organization-applications/42/documents',
-    });
-    const uploadBody = upload.request.body as FormData;
-    expect(uploadBody.get('document_type')).toBe('registration_certificate');
-    expect(uploadBody.get('file')).toBe(certificate);
-
+    };
     const submitEndpoint = {
       method: 'POST',
       url: '/api/v1/organization-applications/42/submit',
     };
-    http.expectNone(submitEndpoint);
 
-    upload.flush(null, { status: 201, statusText: 'Created' });
+    for (const document of documents) {
+      const upload = http.expectOne(documentEndpoint);
+      const uploadBody = upload.request.body as FormData;
+      expect(uploadBody.get('document_type')).toBe(document.type);
+      expect(uploadBody.get('file')).toBe(document.file);
+      http.expectNone(submitEndpoint);
+      upload.flush(null, { status: 201, statusText: 'Created' });
+    }
 
     const submit = http.expectOne(submitEndpoint);
     expect(submit.request.headers.get('Authorization'))
@@ -448,5 +462,248 @@ describe('Register', () => {
     expect(component.isSubmittingApplication()).toBe(false);
     expect(page.textContent).toContain('Application submitted. Pending Verification.');
     http.verify();
+  });
+
+  it('shows extracted business validation messages and does not advance while invalid', () => {
+    const page = fixture.nativeElement as HTMLElement;
+
+    component.selectAccountType('business');
+    component.currentStep.set(2);
+    fixture.detectChanges();
+
+    const validate = page.querySelector<HTMLButtonElement>(
+      'app-business-organization-form button.primary-action',
+    );
+    validate?.click();
+    fixture.detectChanges();
+
+    expect(component.currentStep()).toBe(2);
+    expect(page.querySelector('#business-name-error')?.textContent?.trim())
+      .toBe('Enter a registered business name (up to 180 characters).');
+    expect(page.querySelector('#businessName')?.getAttribute('aria-invalid')).toBe('true');
+    expect(page.querySelector('#businessName')?.getAttribute('aria-describedby'))
+      .toBe('business-name-error');
+  });
+
+  it('returns to account details when the extracted organization form requests back', () => {
+    const page = fixture.nativeElement as HTMLElement;
+
+    component.selectAccountType('ngo');
+    component.currentStep.set(2);
+    fixture.detectChanges();
+
+    page.querySelector<HTMLButtonElement>(
+      'app-ngo-organization-form button.secondary-action',
+    )?.click();
+
+    expect(component.currentStep()).toBe(1);
+  });
+
+  it('allows an empty organization phone and rejects an invalid one in the extracted form', () => {
+    const page = fixture.nativeElement as HTMLElement;
+    const phone = component.businessForm.controls.contactPhone;
+
+    component.selectAccountType('business');
+    component.currentStep.set(2);
+    phone.setValue('');
+    phone.markAsTouched();
+    fixture.detectChanges();
+
+    expect(phone.valid).toBe(true);
+    expect(page.querySelector('#business-contact-phone-error')).toBeNull();
+
+    phone.setValue('12ab');
+    phone.markAsTouched();
+    fixture.detectChanges();
+
+    expect(phone.hasError('pattern')).toBe(true);
+    expect(page.querySelector('#businessContactPhone')?.getAttribute('aria-invalid')).toBe('true');
+    expect(page.querySelector('#business-contact-phone-error')?.textContent)
+      .toContain('7–15 digits');
+  });
+
+  it('shows a specific NGO registration date error from the extracted form', () => {
+    const page = fixture.nativeElement as HTMLElement;
+    const date = component.ngoForm.controls.registrationDate;
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const futureDate = [
+      tomorrow.getFullYear(),
+      String(tomorrow.getMonth() + 1).padStart(2, '0'),
+      String(tomorrow.getDate()).padStart(2, '0'),
+    ].join('-');
+
+    component.selectAccountType('ngo');
+    component.currentStep.set(2);
+    date.setValue('2025-02-30');
+
+    expect(date.hasError('invalidDate')).toBe(true);
+
+    date.setValue(futureDate);
+    date.markAsTouched();
+    fixture.detectChanges();
+
+    expect(page.querySelector('#registration-date-error')?.textContent?.trim())
+      .toBe('Registration date cannot be in the future.');
+    expect(page.querySelector('#registrationDate')?.getAttribute('aria-describedby'))
+      .toBe('registration-date-error');
+  });
+
+  it('requires business certificates before review and reports a rejected upload', () => {
+    const page = fixture.nativeElement as HTMLElement;
+
+    component.selectAccountType('business');
+    component.currentStep.set(3);
+    fixture.detectChanges();
+
+    expect(page.querySelector('#foodPremisesCertificate')).toBeTruthy();
+    expect(page.querySelector('#tradeLicence')).toBeTruthy();
+    expect(page.querySelector('#missing-documents')?.textContent)
+      .toContain('Food Premises Registration Certificate');
+    expect(page.querySelector<HTMLButtonElement>('button.primary-action')?.disabled).toBe(true);
+
+    component.continueToReview();
+    fixture.detectChanges();
+
+    expect(component.currentStep()).toBe(3);
+    expect(page.querySelector('[role="alert"]')?.textContent)
+      .toContain('Trade Licence');
+
+    const input = page.querySelector<HTMLInputElement>('#foodPremisesCertificate')!;
+    const rejected = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: { item: (index: number) => index === 0 ? rejected : null },
+    });
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(component.documentError()).toBe('Only PDF, JPG and PNG documents are allowed.');
+    expect(component.selectedDocuments()).toEqual([]);
+
+    const oversized = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.pdf', {
+      type: 'application/pdf',
+    });
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: { item: (index: number) => index === 0 ? oversized : null },
+    });
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(component.documentError()).toContain('no more than 5 MiB');
+  });
+
+  it('hides business-only certificates from an NGO and continues with the registration certificate', () => {
+    const page = fixture.nativeElement as HTMLElement;
+    const certificate = new File(['certificate'], 'certificate.pdf', {
+      type: 'application/pdf',
+    });
+
+    component.selectAccountType('ngo');
+    component.currentStep.set(3);
+    fixture.detectChanges();
+
+    expect(page.querySelector('#foodPremisesCertificate')).toBeNull();
+    expect(page.querySelector('#tradeLicence')).toBeNull();
+    expect(page.textContent).toContain('Maximum: 3 documents.');
+
+    component.onDocumentSelected(
+      { target: { files: { item: () => certificate }, value: '' } } as unknown as Event,
+      'registration_certificate',
+    );
+    fixture.detectChanges();
+
+    expect(component.hasRequiredDocuments()).toBe(true);
+    component.continueToReview();
+    fixture.detectChanges();
+
+    expect(component.currentStep()).toBe(4);
+    expect(page.textContent).toContain('Registration Certificate');
+  });
+
+  it('shows business certificate names on the review step', () => {
+    const page = fixture.nativeElement as HTMLElement;
+
+    component.selectAccountType('business');
+    component.selectedDocuments.set([
+      {
+        type: 'registration_certificate',
+        file: new File(['a'], 'registration.pdf', { type: 'application/pdf' }),
+      },
+      {
+        type: 'food_premises_certificate',
+        file: new File(['b'], 'premises.pdf', { type: 'application/pdf' }),
+      },
+      {
+        type: 'trade_licence',
+        file: new File(['c'], 'licence.pdf', { type: 'application/pdf' }),
+      },
+    ]);
+    component.currentStep.set(4);
+    fixture.detectChanges();
+
+    expect(page.textContent).toContain('Food Premises Registration Certificate');
+    expect(page.textContent).toContain('Trade Licence');
+    expect(page.textContent).toContain('premises.pdf');
+  });
+
+  it('omits an empty optional organization phone from the application request', () => {
+    component.selectAccountType('business');
+    component.accountForm.setValue({
+      firstName: 'Demo',
+      lastName: 'Applicant',
+      email: 'demo@example.com',
+      password: 'ExamplePassword123!',
+      confirmPassword: 'ExamplePassword123!',
+      phone: '',
+    });
+    component.businessForm.setValue({
+      businessName: 'Example Food Business',
+      registrationNumber: 'EXAMPLE-456',
+      businessType: 'restaurant',
+      registeredAddress: '20 Example Street',
+      city: 'Colombo',
+      pickupLocation: 'Rear entrance',
+      contactEmail: 'business@example.com',
+      contactPhone: '',
+      representativeDesignation: 'Owner',
+    });
+
+    expect(component.buildBusinessApplicationRequest()?.contact_phone).toBeUndefined();
+    expect(component.businessForm.valid).toBe(true);
+  });
+
+  it('resumes an unfinished business application on the document step', () => {
+    TestBed.inject(ApplicationResume).context.set({
+      email: 'owner@example.com',
+      accessToken: 'resume-token',
+      draft: {
+        application_id: 7,
+        status: 'draft',
+        draft_details: {
+          organization_type: 'business',
+          business_subtype: 'bakery',
+          name: 'Example Bakery',
+          registration_number: 'EXAMPLE-789',
+          contact_email: 'bakery@example.com',
+          contact_phone: null,
+          address_line: '1 Example Lane',
+          city: 'Kandy',
+          representative_name: 'Owner Example',
+        },
+      },
+    });
+
+    const resumeFixture = TestBed.createComponent(Register);
+    resumeFixture.detectChanges();
+    const page = resumeFixture.nativeElement as HTMLElement;
+    const resumed = resumeFixture.componentInstance;
+
+    expect(resumed.currentStep()).toBe(3);
+    expect(resumed.draftApplicationId()).toBe(7);
+    expect(page.querySelector('#foodPremisesCertificate')).toBeTruthy();
+    expect(page.querySelector('#tradeLicence')).toBeTruthy();
+    expect(page.querySelector<HTMLButtonElement>('button.secondary-action')?.disabled).toBe(true);
   });
 });

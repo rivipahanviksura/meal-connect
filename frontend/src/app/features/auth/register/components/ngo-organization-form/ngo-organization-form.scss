@@ -26,3 +26,36 @@
   gap: 1rem;
   margin-top: 1.5rem;
 }
+
+.primary-action,
+.secondary-action {
+  min-height: 44px;
+  padding: 0.875rem 1.75rem;
+  border-radius: 0.65rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary-action {
+  border: 1px solid #166534;
+  background: #166534;
+  color: white;
+}
+
+.secondary-action {
+  border: 1px solid #94a3b8;
+  background: white;
+  color: #0f172a;
+}
+
+@media (max-width: 600px) {
+  .register-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .register-actions > button {
+    width: 100%;
+  }
+}

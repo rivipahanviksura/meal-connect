@@ -22,9 +22,11 @@
           maxlength="180"
           [formControl]="resumeRepresentativeName()"
           required
+          [attr.aria-invalid]="invalid(resumeRepresentativeName()) ? 'true' : null"
+          [attr.aria-describedby]="invalid(resumeRepresentativeName()) ? 'ngo-resume-representative-name-error' : null"
         />
-        @if (resumeRepresentativeName().touched && resumeRepresentativeName().invalid) {
-          <p class="field-error mc-field__error" role="alert">
+        @if (invalid(resumeRepresentativeName())) {
+          <p id="ngo-resume-representative-name-error" class="field-error mc-field__error" role="alert">
             Enter the authorized representative's name.
           </p>
         }
@@ -39,10 +41,13 @@
         type="text"
         formControlName="ngoName"
         autocomplete="organization"
+        maxlength="180"
+        [attr.aria-invalid]="invalid(form().controls.ngoName) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.ngoName) ? 'ngo-name-error' : null"
       />
-      @if (form().controls.ngoName.touched && form().controls.ngoName.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter your registered organization name.
+      @if (invalid(form().controls.ngoName)) {
+        <p id="ngo-name-error" class="field-error mc-field__error" role="alert">
+          Enter a registered NGO name (up to 180 characters).
         </p>
       }
     </div>
@@ -54,10 +59,13 @@
         id="ngoRegistrationNumber"
         type="text"
         formControlName="registrationNumber"
+        maxlength="100"
+        [attr.aria-invalid]="invalid(form().controls.registrationNumber) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.registrationNumber) ? 'ngo-registration-number-error' : null"
       />
-      @if (form().controls.registrationNumber.touched && form().controls.registrationNumber.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter your NGO registration number.
+      @if (invalid(form().controls.registrationNumber)) {
+        <p id="ngo-registration-number-error" class="field-error mc-field__error" role="alert">
+          Enter an NGO registration number (up to 100 characters).
         </p>
       }
     </div>
@@ -69,10 +77,14 @@
         id="registrationAuthority"
         type="text"
         formControlName="registrationAuthority"
+        maxlength="180"
+        placeholder="e.g. Relevant registration authority"
+        [attr.aria-invalid]="invalid(form().controls.registrationAuthority) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.registrationAuthority) ? 'registration-authority-error' : null"
       />
-      @if (form().controls.registrationAuthority.touched && form().controls.registrationAuthority.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter the registration authority.
+      @if (invalid(form().controls.registrationAuthority)) {
+        <p id="registration-authority-error" class="field-error mc-field__error" role="alert">
+          Enter a registration authority of up to 180 characters.
         </p>
       }
     </div>
@@ -84,16 +96,20 @@
         id="registrationDate"
         type="date"
         formControlName="registrationDate"
+        [attr.aria-invalid]="invalid(form().controls.registrationDate) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.registrationDate) ? 'registration-date-error' : null"
       />
-      @if (form().controls.registrationDate.touched && form().controls.registrationDate.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          @if (form().controls.registrationDate.hasError('required')) {
-            Enter the NGO registration date.
-          } @else if (form().controls.registrationDate.hasError('futureDate')) {
-            Registration date cannot be in the future.
-          } @else {
-            Enter a valid registration date.
-          }
+      @if (form().controls.registrationDate.touched && form().controls.registrationDate.hasError('required')) {
+        <p id="registration-date-error" class="field-error mc-field__error" role="alert">
+          Registration date is required.
+        </p>
+      } @else if (form().controls.registrationDate.touched && form().controls.registrationDate.hasError('futureDate')) {
+        <p id="registration-date-error" class="field-error mc-field__error" role="alert">
+          Registration date cannot be in the future.
+        </p>
+      } @else if (form().controls.registrationDate.touched && form().controls.registrationDate.hasError('invalidDate')) {
+        <p id="registration-date-error" class="field-error mc-field__error" role="alert">
+          Enter a valid registration date.
         </p>
       }
     </div>
@@ -105,9 +121,12 @@
         id="ngoAddress"
         formControlName="registeredAddress"
         rows="3"
+        maxlength="255"
+        [attr.aria-invalid]="invalid(form().controls.registeredAddress) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.registeredAddress) ? 'ngo-address-error' : null"
       ></textarea>
-      @if (form().controls.registeredAddress.touched && form().controls.registeredAddress.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.registeredAddress)) {
+        <p id="ngo-address-error" class="field-error mc-field__error" role="alert">
           Enter the registered NGO address.
         </p>
       }
@@ -123,16 +142,17 @@
         type="text"
         [formControl]="ngoCity"
         autocomplete="address-level2"
+        maxlength="120"
         required
-        [attr.aria-invalid]="ngoCity.touched && ngoCity.invalid ? 'true' : null"
-        [attr.aria-describedby]="ngoCity.touched && ngoCity.invalid ? 'ngo-city-error' : null"
+        [attr.aria-invalid]="invalid(ngoCity) ? 'true' : null"
+        [attr.aria-describedby]="invalid(ngoCity) ? 'ngo-city-error' : null"
       />
-      @if (ngoCity.touched && ngoCity.invalid) {
-        <p class="mc-field__error" id="ngo-city-error">
+      @if (invalid(ngoCity)) {
+        <p class="mc-field__error" id="ngo-city-error" role="alert">
           {{
             ngoCity.hasError('required')
               ? 'Enter the registered city.'
-              : 'Use 255 characters or fewer.'
+              : 'Use 120 characters or fewer.'
           }}
         </p>
       }
@@ -145,11 +165,14 @@
         id="operatingArea"
         type="text"
         formControlName="operatingArea"
+        maxlength="255"
         placeholder="e.g. Western Province"
+        [attr.aria-invalid]="invalid(form().controls.operatingArea) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.operatingArea) ? 'operating-area-error' : null"
       />
-      @if (form().controls.operatingArea.touched && form().controls.operatingArea.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter the areas where your organization operates.
+      @if (invalid(form().controls.operatingArea)) {
+        <p id="operating-area-error" class="field-error mc-field__error" role="alert">
+          Enter the organization's operating area.
         </p>
       }
     </div>
@@ -162,26 +185,35 @@
         type="email"
         formControlName="contactEmail"
         autocomplete="email"
+        [attr.aria-invalid]="invalid(form().controls.contactEmail) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.contactEmail) ? 'ngo-contact-email-error' : null"
       />
-      @if (form().controls.contactEmail.touched && form().controls.contactEmail.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter a valid organization contact email.
+      @if (form().controls.contactEmail.touched && form().controls.contactEmail.hasError('required')) {
+        <p id="ngo-contact-email-error" class="field-error mc-field__error" role="alert">
+          Enter the organization contact email.
+        </p>
+      } @else if (invalid(form().controls.contactEmail)) {
+        <p id="ngo-contact-email-error" class="field-error mc-field__error" role="alert">
+          Enter a valid email address.
         </p>
       }
     </div>
 
     <div class="form-field mc-field">
-      <label for="ngoContactPhone">Organization Contact Number *</label>
+      <label for="ngoContactPhone">Organization Contact Number (Optional)</label>
       <input
         class="mc-field__input"
         id="ngoContactPhone"
         type="tel"
         formControlName="contactPhone"
         autocomplete="tel"
+        maxlength="25"
+        [attr.aria-invalid]="invalid(form().controls.contactPhone) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.contactPhone) ? 'ngo-contact-phone-error' : null"
       />
-      @if (form().controls.contactPhone.touched && form().controls.contactPhone.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter your organization contact number.
+      @if (invalid(form().controls.contactPhone)) {
+        <p id="ngo-contact-phone-error" class="field-error mc-field__error" role="alert">
+          Enter 7–15 digits using only +, spaces, brackets, hyphens or dots (maximum 25 characters).
         </p>
       }
     </div>
@@ -195,10 +227,13 @@
         id="ngoDesignation"
         type="text"
         formControlName="representativeDesignation"
+        maxlength="100"
         placeholder="e.g. Director, Coordinator, Manager"
+        [attr.aria-invalid]="invalid(form().controls.representativeDesignation) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.representativeDesignation) ? 'ngo-designation-error' : null"
       />
-      @if (form().controls.representativeDesignation.touched && form().controls.representativeDesignation.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.representativeDesignation)) {
+        <p id="ngo-designation-error" class="field-error mc-field__error" role="alert">
           Enter a designation of up to 100 characters.
         </p>
       }
@@ -211,10 +246,13 @@
         id="distributionArea"
         type="text"
         formControlName="distributionArea"
+        maxlength="255"
         placeholder="Where food will be distributed"
+        [attr.aria-invalid]="invalid(form().controls.distributionArea) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.distributionArea) ? 'distribution-area-error' : null"
       />
-      @if (form().controls.distributionArea.touched && form().controls.distributionArea.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.distributionArea)) {
+        <p id="distribution-area-error" class="field-error mc-field__error" role="alert">
           Enter your food distribution area.
         </p>
       }
@@ -229,10 +267,13 @@
         id="operationalCapability"
         formControlName="operationalCapability"
         rows="4"
+        maxlength="255"
         placeholder="Describe your collection, transportation and food storage facilities."
+        [attr.aria-invalid]="invalid(form().controls.operationalCapability) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.operationalCapability) ? 'operational-capability-error' : null"
       ></textarea>
-      @if (form().controls.operationalCapability.touched && form().controls.operationalCapability.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.operationalCapability)) {
+        <p id="operational-capability-error" class="field-error mc-field__error" role="alert">
           Describe your organization's operational capabilities.
         </p>
       }

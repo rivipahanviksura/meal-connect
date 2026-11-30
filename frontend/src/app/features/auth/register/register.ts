@@ -31,7 +31,15 @@ export type AccountType = 'business' | 'ngo';
 export type VerificationDocumentType =
   | 'registration_certificate'
   | 'representative_authorization'
-  | 'supporting_document';
+  | 'supporting_document'
+  | 'food_premises_certificate'
+  | 'trade_licence';
+
+const BUSINESS_REQUIRED_DOCUMENTS: VerificationDocumentType[] = [
+  'registration_certificate',
+  'food_premises_certificate',
+  'trade_licence',
+];
 
 export interface SelectedVerificationDocument {
   type: VerificationDocumentType;
@@ -63,18 +71,32 @@ function registrationDateValidator(
     return null;
   }
 
-  const date = new Date(`${value}T00:00:00`);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return { invalidDate: true };
+  }
 
-  if (Number.isNaN(date.getTime())) {
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
     return { invalidDate: true };
   }
 
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const todayValue = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
 
-  return date > today
-    ? { futureDate: true }
-    : null;
+  return value > todayValue ? { futureDate: true } : null;
 }
 
 const requiredText = (maxLength = 255) =>
@@ -91,6 +113,16 @@ const optionalText = () =>
   new FormControl('', {
     nonNullable: true,
     validators: [Validators.maxLength(255)]
+  });
+
+const optionalPhone = () =>
+  new FormControl('', {
+    nonNullable: true,
+    validators: [
+      Validators.maxLength(25),
+      // Accept common international formats; require 7–15 digits when supplied.
+      Validators.pattern(/^(?=(?:\D*\d){7,15}\D*$)\+?[0-9\s().-]{7,25}$/),
+    ]
   });
 
 @Component({
@@ -161,8 +193,8 @@ export class Register {
   );
 
   readonly businessForm = new FormGroup({
-    businessName: requiredText(),
-    registrationNumber: requiredText(),
+    businessName: requiredText(180),
+    registrationNumber: requiredText(100),
 
     businessType: new FormControl('', {
       nonNullable: true,
@@ -170,7 +202,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     pickupLocation: requiredText(),
 
     contactEmail: new FormControl('', {
@@ -181,13 +213,13 @@ export class Register {
       ]
     }),
 
-    contactPhone: requiredText(),
+    contactPhone: optionalPhone(),
     representativeDesignation: requiredText(100)
   });
 
   readonly ngoForm = new FormGroup({
-    ngoName: requiredText(),
-    registrationNumber: requiredText(),
+    ngoName: requiredText(180),
+    registrationNumber: requiredText(100),
     registrationAuthority: requiredText(180),
 
     registrationDate: new FormControl('', {
@@ -199,7 +231,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     operatingArea: requiredText(),
 
     contactEmail: new FormControl('', {
@@ -210,7 +242,7 @@ export class Register {
       ]
     }),
 
-    contactPhone: requiredText(),
+    contactPhone: optionalPhone(),
     representativeDesignation: requiredText(100),
     distributionArea: requiredText(),
     operationalCapability: requiredText()
@@ -275,10 +307,12 @@ export class Register {
     this.currentStep.set(1);
   }
 
-// Provisional limits from the API contract.
-// Confirm with the backend team before final integration.
+  // Matches backend MAX_DOCUMENT_BYTES and MEAL-13 document types.
   readonly maxDocumentSize = 5 * 1024 * 1024;
-  readonly maxDocumentCount = 3;
+
+  get maxDocumentCount(): number {
+    return this.selectedAccountType() === 'business' ? 5 : 3;
+  }
 
   readonly selectedDocuments =
     signal<SelectedVerificationDocument[]>([]);
@@ -343,7 +377,7 @@ export class Register {
 
     if (existingDocuments.length >= this.maxDocumentCount) {
       this.documentError.set(
-        'You can select a maximum of 3 documents.'
+        `You can select a maximum of ${this.maxDocumentCount} documents.`
       );
       input.value = '';
       return;
@@ -373,10 +407,43 @@ export class Register {
     this.currentStep.set(2);
   }
 
-  hasRequiredDocuments(): boolean {
-    return this.selectedDocuments().some(
-      document => document.type === 'registration_certificate'
+  documentTypeLabel(type: VerificationDocumentType): string {
+    switch (type) {
+      case 'registration_certificate':
+        return 'Registration Certificate';
+      case 'food_premises_certificate':
+        return 'Food Premises Registration Certificate';
+      case 'trade_licence':
+        return 'Trade Licence';
+      case 'representative_authorization':
+        return 'Representative Authorization';
+      case 'supporting_document':
+        return 'Supporting Document';
+    }
+  }
+
+  requiredDocumentTypes(): VerificationDocumentType[] {
+    return this.selectedAccountType() === 'business'
+      ? BUSINESS_REQUIRED_DOCUMENTS
+      : ['registration_certificate'];
+  }
+
+  missingRequiredDocuments(): VerificationDocumentType[] {
+    const selected = new Set(
+      this.selectedDocuments().map((document) => document.type),
     );
+
+    return this.requiredDocumentTypes().filter((type) => !selected.has(type));
+  }
+
+  missingRequiredDocumentLabels(): string {
+    return this.missingRequiredDocuments()
+      .map((type) => this.documentTypeLabel(type))
+      .join(', ');
+  }
+
+  hasRequiredDocuments(): boolean {
+    return this.missingRequiredDocuments().length === 0;
   }
 
   continueToReview(): void {
@@ -384,7 +451,7 @@ export class Register {
 
     if (!this.hasRequiredDocuments()) {
       this.documentError.set(
-        'Please select your organization registration certificate before continuing.'
+        `Upload the required documents before continuing: ${this.missingRequiredDocumentLabels()}.`
       );
       return;
     }

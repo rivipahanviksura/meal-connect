@@ -1,5 +1,6 @@
 import { Component, input, output } from '@angular/core';
 import {
+  AbstractControl,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
@@ -31,4 +32,8 @@ export class BusinessOrganizationForm {
 
   readonly backRequested = output<void>();
   readonly validateRequested = output<void>();
+
+  invalid(control: AbstractControl): boolean {
+    return control.touched && control.invalid;
+  }
 }

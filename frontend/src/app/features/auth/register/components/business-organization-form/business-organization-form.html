@@ -22,9 +22,11 @@
           maxlength="180"
           [formControl]="resumeRepresentativeName()"
           required
+          [attr.aria-invalid]="invalid(resumeRepresentativeName()) ? 'true' : null"
+          [attr.aria-describedby]="invalid(resumeRepresentativeName()) ? 'resume-representative-name-error' : null"
         />
-        @if (resumeRepresentativeName().touched && resumeRepresentativeName().invalid) {
-          <p class="field-error mc-field__error" role="alert">
+        @if (invalid(resumeRepresentativeName())) {
+          <p id="resume-representative-name-error" class="field-error mc-field__error" role="alert">
             Enter the authorized representative's name.
           </p>
         }
@@ -39,11 +41,14 @@
         type="text"
         formControlName="businessName"
         autocomplete="organization"
+        maxlength="180"
+        [attr.aria-invalid]="invalid(form().controls.businessName) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.businessName) ? 'business-name-error' : null"
       />
 
-      @if (form().controls.businessName.touched && form().controls.businessName.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter your registered business name.
+      @if (invalid(form().controls.businessName)) {
+        <p id="business-name-error" class="field-error mc-field__error" role="alert">
+          Enter a registered business name (up to 180 characters).
         </p>
       }
     </div>
@@ -57,11 +62,14 @@
         id="businessRegistrationNumber"
         type="text"
         formControlName="registrationNumber"
+        maxlength="100"
+        [attr.aria-invalid]="invalid(form().controls.registrationNumber) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.registrationNumber) ? 'business-registration-number-error' : null"
       />
 
-      @if (form().controls.registrationNumber.touched && form().controls.registrationNumber.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter a valid registration number.
+      @if (invalid(form().controls.registrationNumber)) {
+        <p id="business-registration-number-error" class="field-error mc-field__error" role="alert">
+          Enter a valid registration number (up to 100 characters).
         </p>
       }
     </div>
@@ -72,14 +80,16 @@
         class="mc-field__select"
         id="businessType"
         formControlName="businessType"
+        [attr.aria-invalid]="invalid(form().controls.businessType) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.businessType) ? 'business-type-error' : null"
       >
         <option value="">Select business type</option>
         <option value="restaurant">Restaurant</option>
         <option value="bakery">Bakery</option>
       </select>
 
-      @if (form().controls.businessType.touched && form().controls.businessType.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.businessType)) {
+        <p id="business-type-error" class="field-error mc-field__error" role="alert">
           Please select a business type.
         </p>
       }
@@ -92,10 +102,13 @@
         id="businessAddress"
         formControlName="registeredAddress"
         rows="3"
+        maxlength="255"
+        [attr.aria-invalid]="invalid(form().controls.registeredAddress) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.registeredAddress) ? 'business-address-error' : null"
       ></textarea>
 
-      @if (form().controls.registeredAddress.touched && form().controls.registeredAddress.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.registeredAddress)) {
+        <p id="business-address-error" class="field-error mc-field__error" role="alert">
           Enter the registered business address.
         </p>
       }
@@ -111,16 +124,17 @@
         type="text"
         [formControl]="businessCity"
         autocomplete="address-level2"
+        maxlength="120"
         required
-        [attr.aria-invalid]="businessCity.touched && businessCity.invalid ? 'true' : null"
-        [attr.aria-describedby]="businessCity.touched && businessCity.invalid ? 'business-city-error' : null"
+        [attr.aria-invalid]="invalid(businessCity) ? 'true' : null"
+        [attr.aria-describedby]="invalid(businessCity) ? 'business-city-error' : null"
       />
-      @if (businessCity.touched && businessCity.invalid) {
-        <p class="mc-field__error" id="business-city-error">
+      @if (invalid(businessCity)) {
+        <p class="mc-field__error" id="business-city-error" role="alert">
           {{
             businessCity.hasError('required')
               ? 'Enter the registered city.'
-              : 'Use 255 characters or fewer.'
+              : 'Use 120 characters or fewer.'
           }}
         </p>
       }
@@ -133,10 +147,13 @@
         id="pickupLocation"
         formControlName="pickupLocation"
         rows="3"
+        maxlength="255"
+        [attr.aria-invalid]="invalid(form().controls.pickupLocation) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.pickupLocation) ? 'pickup-location-error' : null"
       ></textarea>
 
-      @if (form().controls.pickupLocation.touched && form().controls.pickupLocation.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.pickupLocation)) {
+        <p id="pickup-location-error" class="field-error mc-field__error" role="alert">
           Enter the location for food collection.
         </p>
       }
@@ -152,18 +169,24 @@
         type="email"
         formControlName="contactEmail"
         autocomplete="email"
+        [attr.aria-invalid]="invalid(form().controls.contactEmail) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.contactEmail) ? 'business-contact-email-error' : null"
       />
 
-      @if (form().controls.contactEmail.touched && form().controls.contactEmail.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter a valid organization contact email.
+      @if (form().controls.contactEmail.touched && form().controls.contactEmail.hasError('required')) {
+        <p id="business-contact-email-error" class="field-error mc-field__error" role="alert">
+          Enter the organization contact email.
+        </p>
+      } @else if (invalid(form().controls.contactEmail)) {
+        <p id="business-contact-email-error" class="field-error mc-field__error" role="alert">
+          Enter a valid email address.
         </p>
       }
     </div>
 
     <div class="form-field mc-field">
       <label for="businessContactPhone">
-        Organization Contact Number *
+        Organization Contact Number (Optional)
       </label>
       <input
         class="mc-field__input"
@@ -171,11 +194,14 @@
         type="tel"
         formControlName="contactPhone"
         autocomplete="tel"
+        maxlength="25"
+        [attr.aria-invalid]="invalid(form().controls.contactPhone) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.contactPhone) ? 'business-contact-phone-error' : null"
       />
 
-      @if (form().controls.contactPhone.touched && form().controls.contactPhone.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter your organization contact number.
+      @if (invalid(form().controls.contactPhone)) {
+        <p id="business-contact-phone-error" class="field-error mc-field__error" role="alert">
+          Enter 7–15 digits using only +, spaces, brackets, hyphens or dots (maximum 25 characters).
         </p>
       }
     </div>
@@ -189,11 +215,14 @@
         id="businessDesignation"
         type="text"
         formControlName="representativeDesignation"
+        maxlength="100"
         placeholder="e.g. Owner, Manager, Director"
+        [attr.aria-invalid]="invalid(form().controls.representativeDesignation) ? 'true' : null"
+        [attr.aria-describedby]="invalid(form().controls.representativeDesignation) ? 'business-designation-error' : null"
       />
 
-      @if (form().controls.representativeDesignation.touched && form().controls.representativeDesignation.invalid) {
-        <p class="field-error mc-field__error" role="alert">
+      @if (invalid(form().controls.representativeDesignation)) {
+        <p id="business-designation-error" class="field-error mc-field__error" role="alert">
           Enter a designation of up to 100 characters.
         </p>
       }

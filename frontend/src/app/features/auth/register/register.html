@@ -351,11 +351,15 @@
             <strong>File requirements</strong>
             <p>Accepted formats: PDF, JPG and PNG.</p>
             <p>Maximum size: 5 MiB per file.</p>
-            <p>Maximum: 3 documents.</p>
-            <p>
-              These limits are provisional until confirmed
-              with the backend team.
-            </p>
+            <p>Maximum: {{ maxDocumentCount }} documents.</p>
+            @if (selectedAccountType() === 'business') {
+              <p>
+                Restaurants and bakeries must upload a registration certificate,
+                a food premises registration certificate and a trade licence.
+              </p>
+            } @else {
+              <p>NGOs must upload an official registration certificate.</p>
+            }
           </div>
 
           <!-- Registration Certificate -->
@@ -409,6 +413,95 @@
             }
           </div>
 
+          @if (selectedAccountType() === 'business') {
+            <div class="document-upload-card">
+              <h3>
+                Food Premises Registration Certificate
+                <span class="required-marker">*</span>
+              </h3>
+
+              <p>
+                Upload the certificate showing the food premises
+                are registered for food handling.
+              </p>
+
+              <label for="foodPremisesCertificate">
+                Choose food premises certificate
+              </label>
+
+              <input
+                id="foodPremisesCertificate"
+                type="file"
+                [disabled]="isDocumentUploaded('food_premises_certificate')"
+                accept=".pdf,.jpg,.jpeg,.png"
+                (change)="onDocumentSelected($event, 'food_premises_certificate')"
+              />
+
+              @for (document of selectedDocuments(); track document.type) {
+                @if (document.type === 'food_premises_certificate') {
+                  <div class="selected-document">
+                    <span>
+                      {{ document.file.name }}
+                      ({{ (document.file.size / 1024 / 1024).toFixed(2) }} MiB)
+                    </span>
+
+                    <button
+                      type="button"
+                      class="remove-document"
+                      (click)="removeDocument('food_premises_certificate')"
+                      [disabled]="isDocumentUploaded('food_premises_certificate')"
+                      aria-label="Remove food premises certificate">
+                      Remove
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+
+            <div class="document-upload-card">
+              <h3>
+                Trade Licence
+                <span class="required-marker">*</span>
+              </h3>
+
+              <p>
+                Upload the current trade licence for the restaurant or bakery.
+              </p>
+
+              <label for="tradeLicence">
+                Choose trade licence
+              </label>
+
+              <input
+                id="tradeLicence"
+                type="file"
+                [disabled]="isDocumentUploaded('trade_licence')"
+                accept=".pdf,.jpg,.jpeg,.png"
+                (change)="onDocumentSelected($event, 'trade_licence')"
+              />
+
+              @for (document of selectedDocuments(); track document.type) {
+                @if (document.type === 'trade_licence') {
+                  <div class="selected-document">
+                    <span>
+                      {{ document.file.name }}
+                      ({{ (document.file.size / 1024 / 1024).toFixed(2) }} MiB)
+                    </span>
+
+                    <button
+                      type="button"
+                      class="remove-document"
+                      (click)="removeDocument('trade_licence')"
+                      [disabled]="isDocumentUploaded('trade_licence')"
+                      aria-label="Remove trade licence">
+                      Remove
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          }
+
           <!-- Representative Authorization -->
           <div class="document-upload-card">
             <h3>Representative Authorization</h3>
@@ -455,14 +548,8 @@
             <h3>Additional Supporting Document</h3>
 
             <p>
-              @if (selectedAccountType() === 'business') {
-                Select additional business evidence,
-                  such as a food premises certificate
-                  or trade license, when applicable.
-              } @else {
-                Select additional NGO registration
-                  or operational evidence, when requested.
-              }
+              Select any other evidence an administrator
+              may need. This document is optional.
             </p>
 
             <label for="supportingDocument">
@@ -498,6 +585,12 @@
           </div>
 
           <!-- Validation Error -->
+          @if (missingRequiredDocuments().length) {
+            <div id="missing-documents" class="document-error" role="status">
+              Still required: {{ missingRequiredDocumentLabels() }}.
+            </div>
+          }
+
           @if (documentError()) {
             <div class="document-error" role="alert">
               {{ documentError() }}
@@ -526,6 +619,7 @@
               type="button"
               class="primary-action"
               [disabled]="!hasRequiredDocuments()"
+              [attr.aria-describedby]="missingRequiredDocuments().length ? 'missing-documents' : null"
               (click)="continueToReview()">
               Continue to Review
             </button>
@@ -800,19 +894,7 @@
             <ul class="review-documents">
               @for (document of selectedDocuments(); track document.type) {
                 <li>
-                  <strong>
-                    @switch (document.type) {
-                      @case ('registration_certificate') {
-                        Registration Certificate
-                      }
-                      @case ('representative_authorization') {
-                        Representative Authorization
-                      }
-                      @case ('supporting_document') {
-                        Supporting Document
-                      }
-                    }
-                  </strong>
+                  <strong>{{ documentTypeLabel(document.type) }}</strong>
 
                   <span>{{ document.file.name }}</span>
                 </li>
