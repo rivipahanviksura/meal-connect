@@ -1,5 +1,7 @@
 
 import { Routes } from '@angular/router';
+import { navigationAccessGuard } from './core/guards/navigation-access.guard';
+
 
 export const routes: Routes = [
   {
@@ -32,14 +34,15 @@ export const routes: Routes = [
         .then(m => m.Unauthorized)
   },
 
-
   {
     path: 'donations/:id',
     title: 'Donation Details | Meal Connect',
+    canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff', 'admin'])],
     loadComponent: () =>
       import('./features/donations/donation-detail/donation-detail')
         .then(m => m.DonationDetailComponent)
   },
+
 
   {
     path: '**',

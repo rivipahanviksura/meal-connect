@@ -1,32 +1,33 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { FormsModule } from '@angular/forms';
 import { DonationDetailApi, ApiErrorState } from '../services/donation-detail-api';
 import { DonationDetail } from '../models/donation-detail.model';
 
 @Component({
   selector: 'app-donation-detail',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule],
+  imports: [CommonModule, RouterModule],
   templateUrl: './donation-detail.html',
   styleUrl: './donation-detail.scss',
 })
 export class DonationDetailComponent implements OnInit {
-  private route = inject(ActivatedRoute);
-  private donationApi = inject(DonationDetailApi);
+  private readonly route = inject(ActivatedRoute);
+  private readonly donationApi = inject(DonationDetailApi);
 
-  donation = signal<DonationDetail | null>(null);
-  loading = signal<boolean>(true);
-  error = signal<ApiErrorState | null>(null);
-  claiming = signal<boolean>(false);
-  claimSuccessRef = signal<string | null>(null);
+  readonly donation = signal<DonationDetail | null>(null);
+  readonly loading = signal<boolean>(true);
+  readonly error = signal<ApiErrorState | null>(null);
 
-  checks = {
-    coldStorageReady: false,
-    vehicleFits: false,
-    allergenChecked: false
-  };
+  readonly isUnavailableOrExpired = computed(() => {
+    const current = this.donation();
+    if (!current) return false;
+    const status = current.status.toLowerCase();
+    return (
+      ['expired', 'completed', 'cancelled', 'unavailable'].includes(status) ||
+      current.remaining_quantity <= 0
+    );
+  });
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id');
@@ -35,9 +36,9 @@ export class DonationDetailComponent implements OnInit {
     } else {
       this.loading.set(false);
       this.error.set({
-        status: 404,
-        title: 'Invalid Link',
-        message: 'No donation ID was provided in the URL.'
+        status: 400,
+        title: 'Invalid Donation Link',
+        message: 'No donation ID was provided in the URL.',
       });
     }
   }
@@ -61,29 +62,7 @@ export class DonationDetailComponent implements OnInit {
       error: (err: ApiErrorState) => {
         this.error.set(err);
         this.loading.set(false);
-      }
-    });
-  }
-
-  canSubmitClaim(): boolean {
-    return this.checks.coldStorageReady && this.checks.vehicleFits && this.checks.allergenChecked;
-  }
-
-  submitClaim(): void {
-    const current = this.donation();
-    if (!current || !this.canSubmitClaim()) return;
-
-    this.claiming.set(true);
-    this.donationApi.claimDonation(current.id, 'Confirmed cold-chain & transport').subscribe({
-      next: (res) => {
-        this.claiming.set(false);
-        this.claimSuccessRef.set(res.claimReference);
-        this.donation.set({ ...current, status: 'CLAIMED' });
       },
-      error: (err: ApiErrorState) => {
-        this.claiming.set(false);
-        this.error.set(err);
-      }
     });
   }
 }

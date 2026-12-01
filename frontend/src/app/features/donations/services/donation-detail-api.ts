@@ -1,11 +1,11 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Observable, throwError } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 import {
   DonationDetail,
-  DonationDetailApiResponse,
-  mapDonationDetailFromApi
+  DonationDetailResponse,
+  mapDonationDetailFromApi,
 } from '../models/donation-detail.model';
 
 export interface Dec02FieldError {
@@ -32,21 +32,29 @@ export interface ApiErrorState {
 
 @Injectable({ providedIn: 'root' })
 export class DonationDetailApi {
-  private http = inject(HttpClient);
+  private readonly http = inject(HttpClient);
   private readonly apiUrl = '/api/v1/donations';
 
   getDonationById(id: string): Observable<DonationDetail> {
+    const token = this.getAccessToken();
+    const headers = token
+      ? new HttpHeaders({ Authorization: `Bearer ${token}` })
+      : new HttpHeaders();
+
     return this.http
-      .get<DonationDetailApiResponse>(`${this.apiUrl}/${encodeURIComponent(id)}`)
+      .get<DonationDetailResponse>(`${this.apiUrl}/${encodeURIComponent(id)}`, { headers })
       .pipe(
         map((response) => mapDonationDetailFromApi(response.data)),
         catchError((error: HttpErrorResponse) => this.handleError(error))
       );
   }
 
-  claimDonation(id: string, notes: string): Observable<{ claimReference: string }> {
-    return this.http.post<{ claimReference: string }>(`${this.apiUrl}/${id}/claim`, { notes }).pipe(
-      catchError((error: HttpErrorResponse) => this.handleError(error))
+  private getAccessToken(): string | null {
+    return (
+      localStorage.getItem('access_token') ??
+      localStorage.getItem('accessToken') ??
+      sessionStorage.getItem('access_token') ??
+      null
     );
   }
 
@@ -62,7 +70,7 @@ export class DonationDetailApi {
       code: envelope?.code || 'UNEXPECTED_ERROR',
       title: 'Unexpected Error',
       message: envelope?.message || 'Something went wrong while loading the donation details.',
-      fields
+      fields,
     };
 
     if (error.status === 401) {
@@ -73,7 +81,7 @@ export class DonationDetailApi {
         message:
           envelope?.message ||
           'Your session has expired. Please sign in again to view this listing.',
-        fields
+        fields,
       };
     } else if (error.status === 403) {
       errorState = {
@@ -82,8 +90,8 @@ export class DonationDetailApi {
         title: 'Access Restricted',
         message:
           envelope?.message ||
-          'Your organization does not have permission to view this donation record.',
-        fields
+          'Your account does not have permission to view this donation record.',
+        fields,
       };
     } else if (error.status === 404 || error.status === 410) {
       errorState = {
@@ -92,8 +100,8 @@ export class DonationDetailApi {
         title: 'Listing Unavailable',
         message:
           envelope?.message ||
-          'This donation has either been removed, expired, or already claimed.',
-        fields
+          'This donation is unavailable, expired, or has been removed.',
+        fields,
       };
     }
 

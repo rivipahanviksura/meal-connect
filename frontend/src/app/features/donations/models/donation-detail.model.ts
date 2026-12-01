@@ -1,162 +1,109 @@
-export interface DonationItem {
-  name: string;
-  quantity: string;
-  weightKg: number;
-  storageTemp: string;
-  expiryTime: string;
-}
-
-export interface DonationPermissions {
-  canViewPickupAddress: boolean;
-  canViewContactDetails: boolean;
-  canClaim: boolean;
-  userRole: 'VERIFIED_NGO' | 'UNVERIFIED_NGO' | 'DONOR' | 'GUEST';
-}
-
-export interface DonationDetail {
-  id: string;
-  title: string;
-  status: 'AVAILABLE' | 'CLAIMED' | 'EXPIRED';
-  category: string;
-  totalServings: number;
-  totalWeightKg: number;
-  pickupDeadline: string;
-  storageType: 'REFRIGERATED' | 'FROZEN' | 'AMBIENT';
-  temperatureRange: string;
-  allergens: string[];
-  dietaryTags: string[];
-  items: DonationItem[];
-  organization: {
-    id: string;
-    name: string;
-    verified: boolean;
-    rating: number;
-  };
-  pickupLocation: {
-    generalArea: string;
-    exactAddress?: string;
-    accessInstructions?: string;
-    contactPerson?: string;
-    contactPhone?: string;
-  };
-  permissions: DonationPermissions;
-}
-
+export type DonationStatusValue =
+  | 'draft'
+  | 'available'
+  | 'partially_allocated'
+  | 'allocated'
+  | 'completed'
+  | 'cancelled'
+  | 'expired'
+  | string;
 
 export interface DonationDetailApiPayload {
-  donation_id?: number | string;
-  id?: number | string;
-  organization_id?: number | string;
-  organization_name?: string;
-  organization_verified?: boolean;
+  donation_id: number;
+  organization_id: number;
   title: string;
-  category?: string;
-  description?: string | null;
-  total_quantity?: number | string;
+  category: string;
+  description: string | null;
+  total_quantity: number | string;
+  allocated_quantity: number | string;
   remaining_quantity?: number | string;
-  allocated_quantity?: number | string;
-  quantity_unit?: string;
-  allergen_info?: string | string[] | null;
-  storage_instructions?: string | null;
-  pickup_deadline?: string;
-  pickup_address?: string | null;
-  pickup_city?: string | null;
-  status?: string;
-  can_view_pickup_address?: boolean;
-  can_view_contact_details?: boolean;
-  can_claim?: boolean;
-  user_role?: DonationPermissions['userRole'];
+  quantity_unit: string;
+  allergen_info: string | null;
+  storage_instructions: string | null;
+  prepared_at: string | null;
+  available_from: string;
+  pickup_deadline: string;
+  pickup_address: string;
+  pickup_city: string;
+  status: DonationStatusValue;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface DonationDetailApiResponse {
+export interface DonationDetailResponse {
   data: DonationDetailApiPayload;
 }
 
-function normalizeApiStatus(rawStatus?: string): DonationDetail['status'] {
-  switch ((rawStatus ?? '').toLowerCase()) {
-    case 'claimed':
-    case 'allocated':
-    case 'picked_up':
-    case 'completed':
-      return 'CLAIMED';
-    case 'expired':
-    case 'cancelled':
-      return 'EXPIRED';
-    default:
-      return 'AVAILABLE';
-  }
+export interface DonationDetail {
+  donation_id: number;
+  organization_id: number;
+  title: string;
+  category: string;
+  description: string | null;
+  total_quantity: number;
+  allocated_quantity: number;
+  remaining_quantity: number;
+  quantity_unit: string;
+  allergen_info: string | null;
+  storage_instructions: string | null;
+  prepared_at: string | null;
+  available_from: string;
+  pickup_deadline: string;
+  pickup_address: string;
+  pickup_city: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
 }
 
-function inferApiStorageType(instructions?: string | null): DonationDetail['storageType'] {
-  const text = (instructions ?? '').toLowerCase();
-  if (text.includes('frozen') || text.includes('freeze') || text.includes('-18')) {
-    return 'FROZEN';
+function toNumber(value: number | string | undefined, fallback = 0): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : fallback;
   }
-  if (text.includes('chill') || text.includes('cold') || text.includes('cool') || text.includes('refrigerat')) {
-    return 'REFRIGERATED';
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
   }
-  return 'AMBIENT';
-}
-
-function parseApiAllergens(raw?: string | string[] | null): string[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) {
-    return raw.map((item) => String(item).trim()).filter(Boolean);
-  }
-  return raw
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
+  return fallback;
 }
 
 export function mapDonationDetailFromApi(payload: DonationDetailApiPayload): DonationDetail {
-  const totalQty = Number(payload.total_quantity ?? 0);
-  const remainingQty =
-    payload.remaining_quantity !== undefined && payload.remaining_quantity !== null
-      ? Number(payload.remaining_quantity)
-      : Math.max(0, totalQty - Number(payload.allocated_quantity ?? 0));
-  const unit = payload.quantity_unit ?? 'portions';
-  const status = normalizeApiStatus(payload.status);
-  const storageType = inferApiStorageType(payload.storage_instructions);
-  const allergens = parseApiAllergens(payload.allergen_info);
+  const totalQuantity = toNumber(payload.total_quantity, 0);
+  const allocatedQuantity = toNumber(payload.allocated_quantity, 0);
+  const remainingQuantity =
+    payload.remaining_quantity !== undefined
+      ? toNumber(payload.remaining_quantity, Math.max(0, totalQuantity - allocatedQuantity))
+      : Math.max(0, totalQuantity - allocatedQuantity);
+
+  const normalizedAllergen =
+    typeof payload.allergen_info === 'string' && payload.allergen_info.trim() !== ''
+      ? payload.allergen_info.trim()
+      : null;
+
+  const normalizedStorage =
+    typeof payload.storage_instructions === 'string' && payload.storage_instructions.trim() !== ''
+      ? payload.storage_instructions.trim()
+      : null;
 
   return {
-    id: String(payload.donation_id ?? payload.id ?? ''),
+    donation_id: Number(payload.donation_id),
+    organization_id: Number(payload.organization_id),
     title: payload.title,
-    status,
-    category: payload.category ?? 'General',
-    totalServings: Number.isFinite(totalQty) ? totalQty : 0,
-    totalWeightKg: 0,
-    pickupDeadline: payload.pickup_deadline ?? '',
-    storageType,
-    temperatureRange: payload.storage_instructions || 'Follow standard food safety guidelines',
-    allergens,
-    dietaryTags: [],
-    items: [
-      {
-        name: payload.title,
-        quantity: `${Number.isFinite(remainingQty) ? remainingQty : 0} ${unit}`,
-        weightKg: 0,
-        storageTemp: payload.storage_instructions || storageType,
-        expiryTime: payload.pickup_deadline ?? ''
-      }
-    ],
-    organization: {
-      id: String(payload.organization_id ?? ''),
-      name: payload.organization_name ?? 'Verified Partner Organization',
-      verified: Boolean(payload.organization_verified),
-      rating: 0
-    },
-    pickupLocation: {
-      generalArea: payload.pickup_city ?? 'Pickup Area',
-      exactAddress: payload.pickup_address ?? undefined,
-      accessInstructions: payload.storage_instructions ?? undefined
-    },
-    permissions: {
-      canViewPickupAddress: Boolean(payload.can_view_pickup_address),
-      canViewContactDetails: Boolean(payload.can_view_contact_details),
-      canClaim: payload.can_claim !== undefined ? Boolean(payload.can_claim) : status === 'AVAILABLE',
-      userRole: payload.user_role ?? 'VERIFIED_NGO'
-    }
+    category: payload.category,
+    description: payload.description ?? null,
+    total_quantity: totalQuantity,
+    allocated_quantity: allocatedQuantity,
+    remaining_quantity: remainingQuantity,
+    quantity_unit: payload.quantity_unit,
+    allergen_info: normalizedAllergen,
+    storage_instructions: normalizedStorage,
+    prepared_at: payload.prepared_at ?? null,
+    available_from: payload.available_from,
+    pickup_deadline: payload.pickup_deadline,
+    pickup_address: payload.pickup_address,
+    pickup_city: payload.pickup_city,
+    status: (payload.status ?? '').toLowerCase(),
+    created_at: payload.created_at,
+    updated_at: payload.updated_at,
   };
 }
