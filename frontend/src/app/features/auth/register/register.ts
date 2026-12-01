@@ -54,6 +54,38 @@ function passwordsMatch(
     : { passwordMismatch: true };
 }
 
+function trimmedNameLength(
+  control: AbstractControl
+): ValidationErrors | null {
+  const value = typeof control.value === 'string'
+    ? control.value.trim()
+    : '';
+
+  if (!value) {
+    return null;
+  }
+
+  if (value.length < 2) {
+    return {
+      minlength: {
+        requiredLength: 2,
+        actualLength: value.length,
+      },
+    };
+  }
+
+  if (value.length > 100) {
+    return {
+      maxlength: {
+        requiredLength: 100,
+        actualLength: value.length,
+      },
+    };
+  }
+
+  return null;
+}
+
 function registrationDateValidator(
   control: AbstractControl
 ): ValidationErrors | null {
@@ -63,18 +95,32 @@ function registrationDateValidator(
     return null;
   }
 
-  const date = new Date(`${value}T00:00:00`);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return { invalidDate: true };
+  }
 
-  if (Number.isNaN(date.getTime())) {
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
     return { invalidDate: true };
   }
 
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const todayValue = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
 
-  return date > today
-    ? { futureDate: true }
-    : null;
+  return value > todayValue ? { futureDate: true } : null;
 }
 
 const requiredText = (maxLength = 255) =>
@@ -87,10 +133,14 @@ const requiredText = (maxLength = 255) =>
     ]
   });
 
-const optionalText = () =>
+const optionalPhone = () =>
   new FormControl('', {
     nonNullable: true,
-    validators: [Validators.maxLength(255)]
+    validators: [
+      Validators.maxLength(25),
+      // Accept common international formats; require 7–15 digits when supplied.
+      Validators.pattern(/^(?=(?:\D*\d){7,15}\D*$)\+?[0-9\s().-]{7,25}$/),
+    ]
   });
 
 @Component({
@@ -120,8 +170,8 @@ export class Register {
         nonNullable: true,
         validators: [
           Validators.required,
-          Validators.minLength(2),
-          Validators.maxLength(100)
+          Validators.pattern(/\S/),
+          trimmedNameLength
         ]
       }),
 
@@ -129,8 +179,8 @@ export class Register {
         nonNullable: true,
         validators: [
           Validators.required,
-          Validators.minLength(2),
-          Validators.maxLength(100)
+          Validators.pattern(/\S/),
+          trimmedNameLength
         ]
       }),
 
@@ -146,7 +196,8 @@ export class Register {
         nonNullable: true,
         validators: [
           Validators.required,
-          Validators.minLength(8)
+          Validators.minLength(8),
+          Validators.maxLength(128)
         ]
       }),
 
@@ -155,14 +206,14 @@ export class Register {
         validators: [Validators.required]
       }),
 
-      phone: optionalText()
+      phone: optionalPhone()
     },
     { validators: passwordsMatch }
   );
 
   readonly businessForm = new FormGroup({
-    businessName: requiredText(),
-    registrationNumber: requiredText(),
+    businessName: requiredText(180),
+    registrationNumber: requiredText(100),
 
     businessType: new FormControl('', {
       nonNullable: true,
@@ -170,7 +221,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     pickupLocation: requiredText(),
 
     contactEmail: new FormControl('', {
@@ -181,13 +232,13 @@ export class Register {
       ]
     }),
 
-    contactPhone: requiredText(),
+    contactPhone: optionalPhone(),
     representativeDesignation: requiredText(100)
   });
 
   readonly ngoForm = new FormGroup({
-    ngoName: requiredText(),
-    registrationNumber: requiredText(),
+    ngoName: requiredText(180),
+    registrationNumber: requiredText(100),
     registrationAuthority: requiredText(180),
 
     registrationDate: new FormControl('', {
@@ -199,7 +250,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     operatingArea: requiredText(),
 
     contactEmail: new FormControl('', {
@@ -210,7 +261,7 @@ export class Register {
       ]
     }),
 
-    contactPhone: requiredText(),
+    contactPhone: optionalPhone(),
     representativeDesignation: requiredText(100),
     distributionArea: requiredText(),
     operationalCapability: requiredText()
