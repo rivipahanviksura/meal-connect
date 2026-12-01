@@ -8,6 +8,11 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 
+import { vi } from 'vitest';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+import { ApplicationResume } from '../services/application-resume';
+import type { NavigationAccount } from '../../../core/models/navigation-account';
+
 
 describe('Register', () => {
   let component: Register;
@@ -22,6 +27,11 @@ describe('Register', () => {
     fixture = TestBed.createComponent(Register);
     component = fixture.componentInstance;
     await fixture.whenStable();
+  });
+  afterEach(() => {
+    TestBed.inject(NavigationSessionService).clear();
+    TestBed.inject(ApplicationResume).context.set(null);
+    vi.useRealTimers();
   });
 
   it('should create', () => {
@@ -449,4 +459,688 @@ describe('Register', () => {
     expect(page.textContent).toContain('Application submitted. Pending Verification.');
     http.verify();
   });
+
+  const applicantAccount: NavigationAccount = {
+    userId: 1,
+    role: 'ngo_staff',
+    isActive: true,
+    accountStatus: 'active',
+    canAccessOrganizationFeatures: false,
+  };
+
+  function prepareResumedApplication() {
+    const session = TestBed.inject(
+      NavigationSessionService
+    );
+
+    const applicationResume = TestBed.inject(
+      ApplicationResume
+    );
+
+    const http = TestBed.inject(HttpTestingController);
+
+    session.establishSession(
+      applicantAccount,
+      'resume-token',
+      1800
+    );
+
+    applicationResume.context.set({
+      draft: null,
+      accountType: 'ngo',
+      email: 'demo@example.com',
+      accessToken: 'resume-token',
+    });
+
+    const resumedFixture = TestBed.createComponent(Register);
+    const resumedComponent = resumedFixture.componentInstance;
+
+    resumedComponent.ngoForm.setValue({
+      ngoName: 'Community Relief Foundation',
+      registrationNumber: 'EXAMPLE-123',
+      registrationAuthority: 'Example Registration Authority',
+      registrationDate: '2020-01-01',
+      registeredAddress: '10 Example Street',
+      city: 'Colombo',
+      operatingArea: 'Western Province',
+      contactEmail: 'contact@example.com',
+      contactPhone: '0112345678',
+      representativeDesignation: 'Coordinator',
+      distributionArea: 'Colombo District',
+      operationalCapability: 'Local food distribution',
+    });
+
+    resumedComponent.resumeRepresentativeName.setValue(
+      'Demo Applicant'
+    );
+
+    resumedComponent.selectedDocuments.set([
+      {
+        type: 'registration_certificate',
+        file: new File(
+          ['test certificate'],
+          'certificate.pdf',
+          { type: 'application/pdf' }
+        ),
+      },
+    ]);
+
+    resumedComponent.setInformationDeclaration(true);
+    resumedComponent.setVerificationDeclaration(true);
+    resumedComponent.currentStep.set(4);
+
+    resumedFixture.detectChanges();
+
+    return {
+      session,
+      http,
+      resumedFixture,
+      resumedComponent,
+    };
+  }
+
+  it('blocks resumed application submission after logout', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    session.clear();
+
+    resumedComponent.submitApplication();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    expect(
+      resumedComponent.applicationSubmitError()
+    ).toContain('current session does not allow');
+
+    http.verify();
+  });
+
+  it('blocks resumed application submission after token expiration', () => {
+    vi.useFakeTimers();
+
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    vi.advanceTimersByTime(1800 * 1000);
+
+    expect(session.isAuthenticated()).toBe(false);
+    expect(session.accessToken()).toBeNull();
+
+    resumedComponent.submitApplication();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  it('blocks resumed application submission with a different session token', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    session.establishSession(
+      applicantAccount,
+      'different-token',
+      1800
+    );
+
+    resumedComponent.submitApplication();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    expect(
+      resumedComponent.applicationSubmitError()
+    ).toContain('current session does not allow');
+
+    http.verify();
+  });
+
+  it('blocks resumed application submission after permissions change', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    session.setAuthenticatedAccount({
+      ...applicantAccount,
+      organizationId: 42,
+      organizationType: 'ngo',
+      membershipRole: 'owner',
+      membershipStatus: 'invited',
+      membershipActive: false,
+      verificationStatus: 'pending',
+      applicationStatus: 'pending_verification',
+    });
+
+    resumedComponent.submitApplication();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  it('blocks resumed application submission by an Admin', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    session.establishSession({
+      userId: 3,
+      role: 'admin',
+      isActive: true,
+      accountStatus: 'active',
+    }, 'admin-token', 1800);
+
+    resumedComponent.submitApplication();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  it('stops document uploads if logout occurs during application creation', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    const create = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    expect(
+      create.request.headers.get('Authorization')
+    ).toBe('Bearer resume-token');
+
+    session.clear();
+
+    create.flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/submit'
+    );
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  it('stops final submission if logout occurs during document upload', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    const contextRequest = http.expectOne({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+    });
+
+    expect(
+      contextRequest.request.headers.get('Authorization')
+    ).toBe('Bearer resume-token');
+
+    contextRequest.flush({
+      data: {
+        user_id: 1,
+        role: 'ngo_staff',
+        account_status: 'active',
+        is_active: true,
+        organization_id: 42,
+        organization_type: 'ngo',
+        membership_status: 'invited',
+        membership_role: 'owner',
+        membership_active: false,
+        verification_status: 'pending',
+        application_status: 'draft',
+        can_access_organization_features: false,
+      },
+    });
+
+    const upload = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    });
+
+    session.clear();
+
+    upload.flush(null, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/submit'
+    );
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  function flushResumedAccountContext(
+    http: HttpTestingController,
+    status: 'draft' | 'pending_verification'
+  ): void {
+    const request = http.expectOne({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+    });
+
+    expect(
+      request.request.headers.get('Authorization')
+    ).toBe('Bearer resume-token');
+
+    request.flush({
+      data: {
+        user_id: 1,
+        role: 'ngo_staff',
+        account_status: 'active',
+        is_active: true,
+        organization_id: 42,
+        organization_type: 'ngo',
+        membership_status: 'invited',
+        membership_role: 'owner',
+        membership_active: false,
+        verification_status: 'pending',
+        application_status: status,
+        can_access_organization_features: false,
+      },
+    });
+  }
+
+  it('successfully submits a resumed application and refreshes permissions', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    flushResumedAccountContext(http, 'draft');
+
+    const upload = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    });
+
+    expect(
+      upload.request.headers.get('Authorization')
+    ).toBe('Bearer resume-token');
+
+    upload.flush(null, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    const submit = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/submit',
+    });
+
+    expect(
+      submit.request.headers.get('Authorization')
+    ).toBe('Bearer resume-token');
+
+    submit.flush({
+      data: {
+        status: 'pending_verification',
+      },
+    });
+
+    flushResumedAccountContext(
+      http,
+      'pending_verification'
+    );
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(true);
+
+    expect(session.isAuthenticated()).toBe(true);
+
+    expect(
+      session.account()?.applicationStatus
+    ).toBe('pending_verification');
+
+    expect(
+      session.canAccessOrganizationFeatures()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  it('successfully submits a resumed application and refreshes permissions', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    flushResumedAccountContext(http, 'draft');
+
+    const upload = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    });
+
+    expect(
+      upload.request.headers.get('Authorization')
+    ).toBe('Bearer resume-token');
+
+    upload.flush(null, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    const submit = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/submit',
+    });
+
+    expect(
+      submit.request.headers.get('Authorization')
+    ).toBe('Bearer resume-token');
+
+    submit.flush({
+      data: {
+        status: 'pending_verification',
+      },
+    });
+
+    flushResumedAccountContext(
+      http,
+      'pending_verification'
+    );
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(true);
+
+    expect(session.isAuthenticated()).toBe(true);
+
+    expect(
+      session.account()?.applicationStatus
+    ).toBe('pending_verification');
+
+    expect(
+      session.canAccessOrganizationFeatures()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  it('blocks document uploads when account context refresh fails', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    http.expectOne({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+    }).flush(
+      {
+        error: {
+          message: 'Account context unavailable',
+        },
+      },
+      {
+        status: 500,
+        statusText: 'Internal Server Error',
+      }
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/submit'
+    );
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    http.verify();
+  });
+
+  it('blocks document uploads when refreshed application is not editable', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    flushResumedAccountContext(
+      http,
+      'pending_verification'
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/submit'
+    );
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    expect(
+      session.account()?.applicationStatus
+    ).toBe('pending_verification');
+
+    http.verify();
+  });
+
+  it('ignores final submission responses received after logout', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    flushResumedAccountContext(http, 'draft');
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    }).flush(null, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    const submit = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/submit',
+    });
+
+    session.clear();
+
+    submit.flush({
+      data: {
+        status: 'pending_verification',
+      },
+    });
+
+    expect(session.session().status).toBe('anonymous');
+    expect(session.accessToken()).toBeNull();
+
+    expect(
+      resumedComponent.applicationSubmitted()
+    ).toBe(false);
+
+    http.expectNone('/api/v1/auth/me');
+
+    http.verify();
+  });
+
 });

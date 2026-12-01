@@ -1,12 +1,48 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
 
 import { Login } from './login';
 
 describe('Login', () => {
   let component: Login;
   let fixture: ComponentFixture<Login>;
+
+  function flushAccountContext(
+    http: HttpTestingController,
+    status: 'pending_verification' | 'rejected'
+  ): void {
+    const request = http.expectOne({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+    });
+
+    expect(
+      request.request.headers.get('Authorization')
+    ).toBe('Bearer test-access-token');
+
+    request.flush({
+      data: {
+        user_id: 1,
+        role: 'ngo_staff',
+        account_status: 'active',
+        is_active: true,
+        organization_id: 20,
+        organization_type: 'ngo',
+        membership_status: 'invited',
+        membership_role: 'owner',
+        membership_active: false,
+        verification_status:
+          status === 'pending_verification'
+            ? 'pending'
+            : 'rejected',
+        application_status: status,
+        can_access_organization_features: false,
+      },
+    });
+  }
+
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -17,6 +53,9 @@ describe('Login', () => {
     fixture = TestBed.createComponent(Login);
     component = fixture.componentInstance;
     await fixture.whenStable();
+  });
+  afterEach(() => {
+    TestBed.inject(NavigationSessionService).clear();
   });
 
   it('should create', () => {
@@ -73,6 +112,13 @@ describe('Login', () => {
         },
       },
     });
+
+    flushAccountContext(
+      http,
+      application.status === 'rejected'
+        ? 'rejected'
+        : 'pending_verification'
+    );
 
     const applications = http.expectOne({
       method: 'GET',
@@ -196,6 +242,7 @@ describe('Login', () => {
         user: { user_id: 1, email: 'demo@example.com', role: 'ngo_staff' },
       },
     });
+    flushAccountContext(http, 'rejected');
     http.expectOne({
       method: 'GET',
       url: '/api/v1/organization-applications/me',
@@ -230,6 +277,7 @@ describe('Login', () => {
     expect(page.querySelector('[role="status"]')?.textContent).toContain('was rejected');
 
     request.flush({ data: { status: 'pending_verification' } });
+    flushAccountContext(http, 'pending_verification');
     fixture.detectChanges();
 
     expect(page.querySelector('[role="status"]')?.textContent?.trim())
@@ -265,6 +313,7 @@ describe('Login', () => {
 
     button.click();
     http.expectOne(endpoint).flush({ data: { status: 'pending_verification' } });
+    flushAccountContext(http, 'pending_verification');
     fixture.detectChanges();
 
     expect(page.querySelector('[role="alert"]')).toBeNull();
@@ -323,6 +372,529 @@ describe('Login', () => {
     expect(page.querySelector('[role="alert"]')?.textContent?.trim())
       .toBe('Choose a PDF, JPG or PNG file.');
     http.expectNone('/api/v1/organization-applications/42/documents');
+    http.verify();
+  });
+
+  it('hides rejected application actions after logout', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const page = fixture.nativeElement as HTMLElement;
+
+    expect(
+      page.querySelector('#resubmit-application')
+    ).not.toBeNull();
+
+    session.clear();
+    fixture.detectChanges();
+
+    expect(
+      page.querySelector('#resubmit-application')
+    ).toBeNull();
+
+    expect(
+      page.querySelector('#correction-file')
+    ).toBeNull();
+
+    http.verify();
+  });
+
+  it('blocks direct resubmission attempts after logout', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+
+    session.clear();
+
+    component.resubmit();
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/resubmit'
+    );
+
+    http.verify();
+  });
+
+  it('blocks resubmission when the session token changes', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const account = session.account()!;
+
+    session.establishSession(
+      account,
+      'different-token',
+      60
+    );
+
+    component.resubmit();
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/resubmit'
+    );
+
+    http.verify();
+  });
+
+  it('blocks resubmission when application status becomes pending', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+
+    session.setAuthenticatedAccount({
+      ...session.account()!,
+      verificationStatus: 'pending',
+      applicationStatus: 'pending_verification',
+      canAccessOrganizationFeatures: false,
+    });
+
+    component.resubmit();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '#resubmit-application'
+      )
+    ).toBeNull();
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/resubmit'
+    );
+
+    http.verify();
+  });
+
+  it('clears the session when resubmission returns 401', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+
+    component.resubmit();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/resubmit',
+    }).flush(
+      {
+        error: {
+          message: 'Unauthorized',
+        },
+      },
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+      }
+    );
+
+    fixture.detectChanges();
+
+    expect(session.session().status).toBe('anonymous');
+    expect(session.accessToken()).toBeNull();
+    expect(session.account()).toBeNull();
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '#resubmit-application'
+      )
+    ).toBeNull();
+
+    http.verify();
+  });
+
+  it('ignores a successful resubmission response after logout', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+
+    component.resubmit();
+
+    const request = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/resubmit',
+    });
+
+    session.clear();
+
+    request.flush({
+      data: {
+        status: 'pending_verification',
+      },
+    });
+
+    expect(session.session().status).toBe('anonymous');
+    expect(session.accessToken()).toBeNull();
+
+    http.expectNone('/api/v1/auth/me');
+    http.verify();
+  });
+
+  it('fails closed when resubmission returns an unexpected status', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+
+    component.resubmit();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/resubmit',
+    }).flush({
+      data: {
+        status: 'rejected',
+      },
+    });
+
+    fixture.detectChanges();
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(session.isAuthenticated()).toBe(false);
+
+    http.expectNone('/api/v1/auth/me');
+    http.verify();
+  });
+
+  it.each([
+    ['business_staff', 'restaurant'],
+    ['business_staff', 'bakery'],
+    ['ngo_staff', 'ngo'],
+  ] as const)(
+    'allows approved non-owner login for %s (%s) without application lookup',
+    (role, organizationType) => {
+      const http = TestBed.inject(HttpTestingController);
+      const session = TestBed.inject(NavigationSessionService);
+
+      component.form.setValue({
+        email: 'staff@example.com',
+        password: 'Test-Password!2026',
+      });
+
+      component.submit();
+
+      http.expectOne({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+      }).flush({
+        data: {
+          access_token: 'staff-test-token',
+          token_type: 'bearer',
+          expires_in: 1800,
+          user: {
+            user_id: 5,
+            email: 'staff@example.com',
+            role,
+          },
+        },
+      });
+
+      const contextRequest = http.expectOne({
+        method: 'GET',
+        url: '/api/v1/auth/me',
+      });
+
+      expect(
+        contextRequest.request.headers.get('Authorization')
+      ).toBe('Bearer staff-test-token');
+
+      contextRequest.flush({
+        data: {
+          user_id: 5,
+          role,
+          account_status: 'active',
+          is_active: true,
+          organization_id: 20,
+          organization_type: organizationType,
+          membership_status: 'active',
+          membership_role: 'staff',
+          membership_active: true,
+          verification_status: 'approved',
+          application_status: 'verified',
+          can_access_organization_features: true,
+        },
+      });
+
+      http.expectNone(
+        '/api/v1/organization-applications/me'
+      );
+
+      expect(session.isAuthenticated()).toBe(true);
+      expect(session.accessToken()).toBe('staff-test-token');
+      expect(session.canAccessOrganizationFeatures()).toBe(true);
+      expect(component.loginMessage()).toBe('Credentials verified.');
+      expect(component.loginError()).toBeNull();
+
+      http.verify();
+    }
+  );
+
+  it('allows Admin login without organization application lookup', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+
+    component.form.setValue({
+      email: 'admin@example.com',
+      password: 'Test-Password!2026',
+    });
+
+    component.submit();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+    }).flush({
+      data: {
+        access_token: 'admin-test-token',
+        token_type: 'bearer',
+        expires_in: 1800,
+        user: {
+          user_id: 10,
+          email: 'admin@example.com',
+          role: 'admin',
+        },
+      },
+    });
+
+    http.expectOne({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+    }).flush({
+      data: {
+        user_id: 10,
+        role: 'admin',
+        account_status: 'active',
+        is_active: true,
+        organization_id: null,
+        organization_type: null,
+        membership_status: null,
+        membership_role: null,
+        membership_active: false,
+        verification_status: null,
+        application_status: null,
+        can_access_organization_features: false,
+      },
+    });
+
+    http.expectNone(
+      '/api/v1/organization-applications/me'
+    );
+
+    expect(session.isAuthenticated()).toBe(true);
+    expect(session.isAdmin()).toBe(true);
+    expect(session.canAccessOrganizationFeatures()).toBe(false);
+    expect(component.loginMessage()).toBe('Credentials verified.');
+    expect(component.loginError()).toBeNull();
+
+    http.verify();
+  });
+
+  function createCorrectionInput(): HTMLInputElement {
+    const input = document.createElement('input');
+    input.type = 'file';
+
+    const file = new File(
+      ['test certificate'],
+      'corrected-certificate.pdf',
+      { type: 'application/pdf' }
+    );
+
+    Object.defineProperty(input, 'files', {
+      value: {
+        item: (index: number) =>
+          index === 0 ? file : null,
+      },
+    });
+
+    return input;
+  }
+
+  it('blocks document uploads after logout', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const input = createCorrectionInput();
+
+    session.clear();
+
+    component.uploadCorrection(
+      input,
+      'registration_certificate'
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    http.verify();
+  });
+
+  it('ignores successful document upload responses after logout', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const input = createCorrectionInput();
+
+    component.uploadCorrection(
+      input,
+      'registration_certificate'
+    );
+
+    const upload = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    });
+
+    session.clear();
+
+    upload.flush(null, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    expect(component.correctionMessage()).toBeNull();
+    expect(session.isAuthenticated()).toBe(false);
+    expect(session.accessToken()).toBeNull();
+    expect(component.isUploadingCorrection()).toBe(false);
+
+    http.verify();
+  });
+
+  it('ignores document upload errors after logout', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const input = createCorrectionInput();
+
+    component.uploadCorrection(
+      input,
+      'registration_certificate'
+    );
+
+    const upload = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    });
+
+    session.clear();
+
+    upload.flush(
+      {
+        error: {
+          message: 'Upload failed',
+        },
+      },
+      {
+        status: 500,
+        statusText: 'Internal Server Error',
+      }
+    );
+
+    expect(component.correctionError()).toBeNull();
+    expect(session.session().status).toBe('anonymous');
+    expect(component.isUploadingCorrection()).toBe(false);
+
+    http.verify();
+  });
+
+  it('does not clear a new session when an old upload returns 401', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const input = createCorrectionInput();
+
+    component.uploadCorrection(
+      input,
+      'registration_certificate'
+    );
+
+    const upload = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    });
+
+    const account = session.account()!;
+
+    session.establishSession(
+      account,
+      'new-session-token',
+      1800
+    );
+
+    upload.flush(
+      {
+        error: {
+          message: 'Unauthorized',
+        },
+      },
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+      }
+    );
+
+    expect(session.isAuthenticated()).toBe(true);
+    expect(session.accessToken()).toBe('new-session-token');
+    expect(component.correctionError()).toBeNull();
+
+    http.verify();
+  });
+
+  it('ignores upload success after application permissions change', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const input = createCorrectionInput();
+
+    component.uploadCorrection(
+      input,
+      'registration_certificate'
+    );
+
+    const upload = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    });
+
+    session.setAuthenticatedAccount({
+      ...session.account()!,
+      verificationStatus: 'pending',
+      applicationStatus: 'pending_verification',
+      canAccessOrganizationFeatures: false,
+    });
+
+    upload.flush(null, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    expect(component.correctionMessage()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+    expect(session.isAuthenticated()).toBe(true);
+
+    http.verify();
+  });
+
+  it('clears the current session when document upload returns 401', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const input = createCorrectionInput();
+
+    component.uploadCorrection(
+      input,
+      'registration_certificate'
+    );
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    }).flush(
+      {
+        error: {
+          message: 'Unauthorized',
+        },
+      },
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+      }
+    );
+
+    expect(session.session().status).toBe('anonymous');
+    expect(session.accessToken()).toBeNull();
+    expect(session.account()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+
+    expect(component.correctionError()).toContain(
+      'Please sign in again'
+    );
+
     http.verify();
   });
 
