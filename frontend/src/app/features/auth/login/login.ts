@@ -7,11 +7,22 @@ import {
 } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, EMPTY, finalize, map, of, switchMap } from 'rxjs';
+import {
+  catchError,
+  EMPTY,
+  filter,
+  finalize,
+  map,
+  of,
+  switchMap,
+} from 'rxjs';
 
 import { RegistrationApi } from '../services/registration-api';
 import { ApplicationResume, type SavedDraft } from '../services/application-resume';
 import { Router } from '@angular/router';
+import { AccountContextApiService } from '../../../core/services/account-context-api';
+
+import { ActionPermissionsService } from '../../../core/services/action-permissions';
 
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 
@@ -33,9 +44,12 @@ export class Login {
     }),
   });
   private readonly registrationApi = inject(RegistrationApi);
-  private readonly destroyRef = inject(DestroyRef);
-
+  private readonly accountContextApi = inject(AccountContextApiService);
   private readonly navigationSession = inject(NavigationSessionService);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly permissions = inject(ActionPermissionsService);
+
+  
 
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
@@ -46,7 +60,15 @@ export class Login {
     accessToken: string;
   } | null>(null);
 
-  readonly canResubmit = computed(() => this.rejectedApplication() !== null);
+  readonly canResubmit = computed(() => {
+    const application = this.rejectedApplication();
+
+    return (
+      application !== null &&
+      this.permissions.canResubmitApplication() &&
+      this.navigationSession.accessToken() === application.accessToken
+    );
+  });
   readonly isResubmitting = signal(false);
   readonly resubmitError = signal<string | null>(null);
 
@@ -75,43 +97,71 @@ export class Login {
     const { email, password } = this.form.getRawValue();
 
     this.isSubmitting.set(true);
+    this.navigationSession.setLoading();
 
     this.registrationApi.login({
       email: email.trim().toLowerCase(),
       password,
+
     }).pipe(
       switchMap(({ data }) => {
         this.form.controls.password.reset();
 
+return this.accountContextApi
+          .getAccountContext(data.access_token)
+          .pipe(
+            map(account => {
+              if (
+                !account.isActive ||
+                account.userId !== data.user.user_id ||
+                account.role !== data.user.role
+              ) {
+                throw new Error('Invalid account context.');
+              }
 
-        if (data.user.role === 'admin') {
-          if (data.access_token) {
-            window.localStorage.setItem('access_token', data.access_token);
+              return { data, account };
+            })
+          );
+      }),
+      switchMap(({ data, account }) => {
+        this.navigationSession.establishSession(
+          account,
+          data.access_token,
+          data.expires_in
+        );
+
+        if (!this.navigationSession.isAuthenticated()) {
+          throw new Error('Unable to establish a valid session.');
+        }
+
+        if (account.role === 'admin') {
+          return of('Credentials verified.');
+        }
+
+        if (
+          !this.permissions.canViewOwnApplication() &&
+          !this.permissions.canStartNewApplication()
+        ) {
+          if (
+            this.navigationSession.canAccessOrganizationFeatures()
+          ) {
+            return of('Credentials verified.');
           }
 
-          const userRecord = data.user as Record<string, unknown>;
-          const rawId = Number(userRecord['id'] ?? userRecord['user_id'] ?? 0);
-          const userId = Number.isSafeInteger(rawId) && rawId > 0 ? rawId : 0;
-          const isActive =
-            typeof userRecord['is_active'] === 'boolean' ? userRecord['is_active'] : true;
-
-          this.navigationSession.setAuthenticatedAccount({
-            userId,
-            role: 'admin',
-            isActive,
-          });
-
-          return of('Credentials verified.');
+          return of(
+            'Your account currently has restricted access.'
+          );
         }
 
-
-
-        if (data.user.role !== 'business_staff' && data.user.role !== 'ngo_staff') {
-          return of('Credentials verified.');
-        }
 
         return this.registrationApi.getMyApplications(data.access_token).pipe(
+          filter(() =>
+            this.navigationSession.accessToken() === data.access_token &&
+            !this.navigationSession.expireSessionIfNeeded() &&
+            this.navigationSession.isAuthenticated()
+          ),
           map(({ data: applications }) => {
+
             if (applications.length === 0) {
               this.applicationResume.context.set({
                 draft: null,
@@ -158,7 +208,17 @@ export class Login {
 
             return this.getApplicationStatusMessage(applications);
           }),
+
           catchError(() => {
+            if (
+              this.navigationSession.accessToken() !== data.access_token ||
+              this.navigationSession.expireSessionIfNeeded()
+            ) {
+              return EMPTY;
+            }
+
+            this.navigationSession.setError();
+
             this.loginError.set(
               'You signed in, but we could not load your application status. Please try again.',
             );
@@ -171,6 +231,9 @@ export class Login {
     ).subscribe(
       {next: (message) => this.loginMessage.set(message),
         error: (response: unknown) => {
+          this.navigationSession.setError();
+          this.rejectedApplication.set(null);
+          this.applicationResume.context.set(null);
           const apiMessage = response instanceof HttpErrorResponse
             ? response.error?.error?.message
             : undefined;
@@ -206,17 +269,35 @@ export class Login {
         },
       });
   }
-  uploadCorrection(input: HTMLInputElement, documentType: string): void {
+
+  uploadCorrection(
+    input: HTMLInputElement,
+    documentType: string
+  ): void {
+    if (!this.canResubmit()) {
+      return;
+    }
+
     const application = this.rejectedApplication();
-    if (!application || this.isSubmitting() || this.isResubmitting() || this.isUploadingCorrection()) {
+
+    if (
+      !application ||
+      this.isSubmitting() ||
+      this.isResubmitting() ||
+      this.isUploadingCorrection()
+    ) {
       return;
     }
 
     this.correctionError.set(null);
     this.correctionMessage.set(null);
+
     const file = input.files?.item(0);
+
     if (!file || !documentType) {
-      this.correctionError.set('Choose a document type and a file.');
+      this.correctionError.set(
+        'Choose a document type and a file.'
+      );
       return;
     }
 
@@ -225,91 +306,194 @@ export class Login {
       ['image/jpeg', ['.jpg', '.jpeg']],
       ['image/png', ['.png']],
     ]);
+
     const name = file.name.toLowerCase();
-    if (!allowedExtensions.get(file.type)?.some((extension) => name.endsWith(extension))) {
-      this.correctionError.set('Choose a PDF, JPG or PNG file.');
+
+    if (
+      !allowedExtensions.get(file.type)?.some(
+        extension => name.endsWith(extension)
+      )
+    ) {
+      this.correctionError.set(
+        'Choose a PDF, JPG or PNG file.'
+      );
       return;
     }
 
     if (file.size === 0 || file.size > 5 * 1024 * 1024) {
-      this.correctionError.set('Choose a non-empty file no larger than 5 MiB.');
+      this.correctionError.set(
+        'Choose a non-empty file no larger than 5 MiB.'
+      );
       return;
     }
 
     this.isUploadingCorrection.set(true);
-    this.registrationApi.uploadVerificationDocument(
-      application.id, application.accessToken, documentType, file,
-    ).pipe(
-      takeUntilDestroyed(this.destroyRef),
-      finalize(() => this.isUploadingCorrection.set(false)),
-    ).subscribe({
-      next: () => {
-        input.value = '';
-        this.correctionMessage.set('Corrected document uploaded.');
-      },
-      error: (response: unknown) => {
-        if (response instanceof HttpErrorResponse && response.status === 401) {
-          this.rejectedApplication.set(null);
-          this.correctionError.set('Please sign in again to upload your correction.');
-          return;
-        }
 
-        const message = response instanceof HttpErrorResponse
-          ? response.error?.error?.message
-          : undefined;
-        this.correctionError.set(
-          typeof message === 'string' && message.trim()
-            ? message.trim()
-            : 'We could not upload your corrected document. Please try again.',
-        );
-      },
-    });
+    this.registrationApi
+      .uploadVerificationDocument(
+        application.id,
+        application.accessToken,
+        documentType,
+        file,
+      )
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.isUploadingCorrection.set(false);
+        }),
+      )
+      .subscribe({
+        next: () => {
+          // Ignore responses from invalid or changed sessions.
+          if (
+            this.navigationSession.accessToken() !==
+            application.accessToken ||
+            this.rejectedApplication() !== application ||
+            !this.canResubmit()
+          ) {
+            return;
+          }
+
+          input.value = '';
+
+          this.correctionMessage.set(
+            'Corrected document uploaded.'
+          );
+        },
+
+        error: (response: unknown) => {
+          // Do not let an old request affect the current session.
+          if (
+            this.navigationSession.accessToken() !==
+            application.accessToken ||
+            this.rejectedApplication() !== application
+          ) {
+            return;
+          }
+
+          if (
+            response instanceof HttpErrorResponse &&
+            response.status === 401
+          ) {
+            this.rejectedApplication.set(null);
+            this.navigationSession.clear();
+
+            this.correctionError.set(
+              'Please sign in again to upload your correction.'
+            );
+            return;
+          }
+
+          if (!this.canResubmit()) {
+            return;
+          }
+
+          const message = response instanceof HttpErrorResponse
+            ? response.error?.error?.message
+            : undefined;
+
+          this.correctionError.set(
+            typeof message === 'string' && message.trim()
+              ? message.trim()
+              : 'We could not upload your corrected document. Please try again.',
+          );
+        },
+      });
   }
 
+
+
   resubmit(): void {
+    if (!this.canResubmit()) {
+      return;
+    }
+
     const application = this.rejectedApplication();
-    if (!application || this.isSubmitting() || this.isResubmitting() || this.isUploadingCorrection()) {
+
+    if (
+      !application ||
+      this.isSubmitting() ||
+      this.isResubmitting() ||
+      this.isUploadingCorrection()
+    ) {
       return;
     }
 
     this.resubmitError.set(null);
     this.isResubmitting.set(true);
 
-    this.registrationApi.resubmitApplication(application.id, application.accessToken).pipe(
-      takeUntilDestroyed(this.destroyRef),
-      finalize(() => this.isResubmitting.set(false)),
-    ).subscribe({
-      next: (response) => {
-        if (response?.data?.status !== 'pending_verification') {
-          this.resubmitError.set('We could not confirm resubmission. Sign in again to check your application status.');
+    this.registrationApi
+      .resubmitApplication(application.id, application.accessToken)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.isResubmitting.set(false)),
+      )
+      .subscribe({
+        next: (response) => {
+          if (
+            this.navigationSession.accessToken() !==
+            application.accessToken
+          ) {
+            return;
+          }
+
+          if (response?.data?.status !== 'pending_verification') {
+            this.resubmitError.set(
+              'We could not confirm resubmission. Sign in again to check your application status.'
+            );
+            this.rejectedApplication.set(null);
+            this.navigationSession.setError();
+            return;
+          }
+
           this.rejectedApplication.set(null);
-          return;
-        }
+          this.correctionError.set(null);
+          this.correctionMessage.set(null);
 
-        this.rejectedApplication.set(null);
-        this.correctionError.set(null);
-        this.correctionMessage.set(null);
-        this.loginMessage.set(this.getApplicationStatusMessage([response.data]));
-      },
-      error: (response: unknown) => {
-        if (response instanceof HttpErrorResponse && response.status === 401) {
-          this.rejectedApplication.set(null);
-          this.resubmitError.set('Please sign in again to resubmit your application.');
-          return;
-        }
+          this.loginMessage.set(
+            this.getApplicationStatusMessage([response.data])
+          );
 
-        const message = response instanceof HttpErrorResponse
-          ? response.error?.error?.message
-          : undefined;
+          this.navigationSession
+            .refreshAccountContext()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe();
+        },
 
-        this.resubmitError.set(
-          typeof message === 'string' && message.trim()
-            ? message.trim()
-            : 'We could not resubmit your application. Please try again.',
-        );
-      },
-    });
+        error: (response: unknown) => {
+          if (
+            this.navigationSession.accessToken() !==
+            application.accessToken
+          ) {
+            return;
+          }
+
+          if (
+            response instanceof HttpErrorResponse &&
+            response.status === 401
+          ) {
+            this.rejectedApplication.set(null);
+            this.navigationSession.clear();
+
+            this.resubmitError.set(
+              'Please sign in again to resubmit your application.'
+            );
+            return;
+          }
+
+          const message = response instanceof HttpErrorResponse
+            ? response.error?.error?.message
+            : undefined;
+
+          this.resubmitError.set(
+            typeof message === 'string' && message.trim()
+              ? message.trim()
+              : 'We could not resubmit your application. Please try again.',
+          );
+        },
+      });
   }
+
 
   private getApplicationStatusMessage(applications: unknown[]): string {
     if (applications.length === 0) {
@@ -354,9 +538,28 @@ export class Login {
   private readonly router = inject(Router);
   readonly applicationResume = inject(ApplicationResume);
 
+  readonly canContinueApplication = computed(() => {
+    const context = this.applicationResume.context();
+
+    if (
+      !context ||
+      this.navigationSession.accessToken() !== context.accessToken
+    ) {
+      return false;
+    }
+
+    return context.draft === null
+      ? this.permissions.canStartNewApplication()
+      : (
+        context.draft.status === 'draft' &&
+        this.permissions.canSubmitApplication()
+      );
+  });
+
   continueApplication(): void {
-    if (this.applicationResume.context()) {
+    if (this.canContinueApplication()) {
       void this.router.navigateByUrl('/register');
     }
   }
+
 }
