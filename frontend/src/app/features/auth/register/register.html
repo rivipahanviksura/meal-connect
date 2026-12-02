@@ -351,7 +351,7 @@
             <strong>File requirements</strong>
             <p>Accepted formats: PDF, JPG and PNG.</p>
             <p>Maximum size: 5 MiB per file.</p>
-            <p>Maximum: 3 documents.</p>
+            <p>Maximum: 5 documents.</p>
             <p>
               These limits are provisional until confirmed
               with the backend team.
@@ -408,6 +408,100 @@
               }
             }
           </div>
+
+          <!-- Food Premises Certificate (Business only) -->
+          @if (selectedAccountType() === 'business') {
+            <div class="document-upload-card">
+              <h3>
+                Food Premises Certificate
+                <span class="required-marker">*</span>
+              </h3>
+
+              <p>
+                Provide a copy of your food premises sanitary or health certificate.
+              </p>
+
+              <label for="foodPremisesCertificate">
+                Choose food premises certificate
+              </label>
+
+              <input
+                id="foodPremisesCertificate"
+                type="file"
+                [disabled]="isDocumentUploaded('food_premises_certificate')"
+                accept=".pdf,.jpg,.jpeg,.png"
+                (change)="onDocumentSelected(
+            $event,
+            'food_premises_certificate'
+          )"/>
+
+              @for (document of selectedDocuments(); track document.type) {
+                @if (document.type === 'food_premises_certificate') {
+                  <div class="selected-document">
+              <span>
+                {{ document.file.name }}
+                ({{ (document.file.size / 1024 / 1024).toFixed(2) }} MiB)
+              </span>
+
+                    <button
+                      type="button"
+                      class="remove-document"
+                      (click)="removeDocument('food_premises_certificate')"
+                      [disabled]="isDocumentUploaded('food_premises_certificate')"
+                      aria-label="Remove food premises certificate">
+                      Remove
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+
+            <!-- Trade Licence (Business only) -->
+            <div class="document-upload-card">
+              <h3>
+                Trade Licence
+                <span class="required-marker">*</span>
+              </h3>
+
+              <p>
+                Provide a copy of your official municipal or trade licence.
+              </p>
+
+              <label for="tradeLicence">
+                Choose trade licence
+              </label>
+
+              <input
+                id="tradeLicence"
+                type="file"
+                [disabled]="isDocumentUploaded('trade_licence')"
+                accept=".pdf,.jpg,.jpeg,.png"
+                (change)="onDocumentSelected(
+            $event,
+            'trade_licence'
+          )"/>
+
+              @for (document of selectedDocuments(); track document.type) {
+                @if (document.type === 'trade_licence') {
+                  <div class="selected-document">
+              <span>
+                {{ document.file.name }}
+                ({{ (document.file.size / 1024 / 1024).toFixed(2) }} MiB)
+              </span>
+
+                    <button
+                      type="button"
+                      class="remove-document"
+                      (click)="removeDocument('trade_licence')"
+                      [disabled]="isDocumentUploaded('trade_licence')"
+                      aria-label="Remove trade licence">
+                      Remove
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          }
 
           <!-- Representative Authorization -->
           <div class="document-upload-card">
@@ -804,6 +898,12 @@
                     @switch (document.type) {
                       @case ('registration_certificate') {
                         Registration Certificate
+                      }
+                      @case ('food_premises_certificate') {
+                        Food Premises Certificate
+                      }
+                      @case ('trade_licence') {
+                        Trade Licence
                       }
                       @case ('representative_authorization') {
                         Representative Authorization

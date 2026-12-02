@@ -31,7 +31,9 @@ export type AccountType = 'business' | 'ngo';
 export type VerificationDocumentType =
   | 'registration_certificate'
   | 'representative_authorization'
-  | 'supporting_document';
+  | 'supporting_document'
+  | 'food_premises_certificate'
+  | 'trade_licence';
 
 export interface SelectedVerificationDocument {
   type: VerificationDocumentType;
@@ -278,7 +280,7 @@ export class Register {
 // Provisional limits from the API contract.
 // Confirm with the backend team before final integration.
   readonly maxDocumentSize = 5 * 1024 * 1024;
-  readonly maxDocumentCount = 3;
+  readonly maxDocumentCount = 5;
 
   readonly selectedDocuments =
     signal<SelectedVerificationDocument[]>([]);
@@ -374,9 +376,26 @@ export class Register {
   }
 
   hasRequiredDocuments(): boolean {
-    return this.selectedDocuments().some(
+    const documents = this.selectedDocuments();
+    const hasRegistration = documents.some(
       document => document.type === 'registration_certificate'
     );
+
+    if (!hasRegistration) {
+      return false;
+    }
+
+    if (this.selectedAccountType() === 'business') {
+      const hasFoodPremises = documents.some(
+        document => document.type === 'food_premises_certificate'
+      );
+      const hasTradeLicence = documents.some(
+        document => document.type === 'trade_licence'
+      );
+      return hasFoodPremises && hasTradeLicence;
+    }
+
+    return true;
   }
 
   continueToReview(): void {
@@ -384,7 +403,9 @@ export class Register {
 
     if (!this.hasRequiredDocuments()) {
       this.documentError.set(
-        'Please select your organization registration certificate before continuing.'
+        this.selectedAccountType() === 'business'
+          ? 'Please select your registration certificate, food premises certificate, and trade licence before continuing.'
+          : 'Please select your organization registration certificate before continuing.'
       );
       return;
     }

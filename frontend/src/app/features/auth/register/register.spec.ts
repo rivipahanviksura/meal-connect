@@ -177,8 +177,19 @@ describe('Register', () => {
       type: 'application/pdf',
     });
 
-    component.selectedDocuments.set([
+    const docs: SelectedVerificationDocument[] = [
       { type: 'registration_certificate', file: certificate },
+    ];
+
+    if (application.organization_type === 'business') {
+      const foodCert = new File(['test food cert'], 'food-premises.pdf', { type: 'application/pdf' });
+      const tradeLic = new File(['test trade licence'], 'trade-licence.pdf', { type: 'application/pdf' });
+      docs.push({ type: 'food_premises_certificate', file: foodCert });
+      docs.push({ type: 'trade_licence', file: tradeLic });
+    }
+
+    component.selectedDocuments.set([
+      ...docs,
       ...additionalDocuments,
     ]);
     component.setInformationDeclaration(true);
@@ -285,21 +296,34 @@ describe('Register', () => {
     page: HTMLElement,
     certificate: File,
   ): void {
-    const upload = http.expectOne({
-      method: 'POST',
-      url: '/api/v1/organization-applications/42/documents',
-    });
-    const uploadBody = upload.request.body as FormData;
-    expect(uploadBody.get('document_type')).toBe('registration_certificate');
-    expect(uploadBody.get('file')).toBe(certificate);
+    const isBusiness = component.selectedAccountType() === 'business';
+    const documentTypes = isBusiness
+      ? ['registration_certificate', 'food_premises_certificate', 'trade_licence']
+      : ['registration_certificate'];
 
     const submitEndpoint = {
       method: 'POST',
       url: '/api/v1/organization-applications/42/submit',
     };
-    http.expectNone(submitEndpoint);
 
-    upload.flush(null, { status: 201, statusText: 'Created' });
+    for (let i = 0; i < documentTypes.length; i++) {
+      const docType = documentTypes[i];
+      const upload = http.expectOne({
+        method: 'POST',
+        url: '/api/v1/organization-applications/42/documents',
+      });
+      const uploadBody = upload.request.body as FormData;
+      expect(uploadBody.get('document_type')).toBe(docType);
+      if (docType === 'registration_certificate') {
+        expect(uploadBody.get('file')).toBe(certificate);
+      }
+
+      if (i === documentTypes.length - 1) {
+        http.expectNone(submitEndpoint);
+      }
+
+      upload.flush(null, { status: 201, statusText: 'Created' });
+    }
 
     const submit = http.expectOne(submitEndpoint);
     expect(submit.request.headers.get('Authorization'))
