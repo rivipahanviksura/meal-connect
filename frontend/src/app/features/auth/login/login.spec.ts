@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
+import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { Login } from './login';
 
 describe('Login', () => {
@@ -74,6 +75,7 @@ describe('Login', () => {
       },
     });
 
+    denyNgoSession(http);
     const applications = http.expectOne({
       method: 'GET',
       url: '/api/v1/organization-applications/me',
@@ -180,6 +182,55 @@ describe('Login', () => {
     http.verify();
   });
 
+  function denyNgoSession(http: HttpTestingController): void {
+    const request = http.expectOne({ method: 'GET', url: '/api/v1/auth/ngo-session' });
+    expect(request.request.headers.get('Authorization')).toBe('Bearer test-access-token');
+    request.flush(null, { status: 403, statusText: 'Forbidden' });
+  }
+
+  it.each([200, 401, 503])('handles NGO session bootstrap status %s', (status) => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    component.form.setValue({ email: 'ngo@example.com', password: 'ExamplePassword123!' });
+    component.submit();
+
+    http.expectOne({ method: 'POST', url: '/api/v1/auth/login' }).flush({
+      data: {
+        access_token: 'test-access-token',
+        user: { user_id: 7, role: 'ngo_staff' },
+      },
+    });
+    const request = http.expectOne({ method: 'GET', url: '/api/v1/auth/ngo-session' });
+
+    if (status === 200) {
+      request.flush({ data: { organization_id: 23 } });
+      expect(session.account()).toEqual({
+        userId: 7,
+        role: 'ngo_staff',
+        isActive: true,
+        organizationId: 23,
+        membershipActive: true,
+        verificationStatus: 'approved',
+      });
+      expect(session.accessToken()).toBe('test-access-token');
+      expect(component.loginMessage()).toBe('You are signed in.');
+    } else {
+      request.flush(null, { status, statusText: 'Session bootstrap failed' });
+      if (status === 503) {
+        http.expectOne('/api/v1/organization-applications/me').flush({
+          data: [{ status: 'pending_verification' }],
+        });
+        expect(component.loginMessage()).toContain('Pending Verification');
+      }
+      expect(component.loginError()).toContain('Please sign in again.');
+      expect(session.account()).toBeNull();
+      expect(session.accessToken()).toBeNull();
+    }
+
+    http.expectNone('/api/v1/organization-applications/me');
+    http.verify();
+  });
+
   function signInWithRejectedApplication(): HttpTestingController {
     const http = TestBed.inject(HttpTestingController);
     component.form.setValue({
@@ -196,6 +247,7 @@ describe('Login', () => {
         user: { user_id: 1, email: 'demo@example.com', role: 'ngo_staff' },
       },
     });
+    denyNgoSession(http);
     http.expectOne({
       method: 'GET',
       url: '/api/v1/organization-applications/me',

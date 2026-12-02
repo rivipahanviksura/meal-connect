@@ -1,6 +1,6 @@
 
 import { Component, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Router, RouterOutlet } from '@angular/router';
 
 import { Header } from './shared/layout/header/header';
 import { Footer } from './shared/layout/footer/footer';
@@ -17,4 +17,10 @@ export class App {
   protected readonly navigationSession = inject(NavigationSessionService);
 
   protected readonly account = this.navigationSession.account;
+  private readonly router = inject(Router);
+
+  protected logout(): void {
+    this.navigationSession.clear();
+    void this.router.navigateByUrl('/login');
+  }
 }

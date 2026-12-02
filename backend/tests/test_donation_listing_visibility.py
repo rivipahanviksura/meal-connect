@@ -170,8 +170,8 @@ def client(db, monkeypatch):
         app.dependency_overrides.pop(get_db, None)
 
 
-def _auth_header():
-    return {"Authorization": f"Bearer {create_access_token(1)}"}
+def _auth_header(user_id=1):
+    return {"Authorization": f"Bearer {create_access_token(user_id)}"}
 
 
 def test_only_requestable_donations_appear_in_data_and_total(db):
@@ -302,3 +302,33 @@ def test_http_api_enforces_verified_ngo_and_keeps_response_envelope(db, client):
     forbidden = client.get("/api/v1/donations", headers=_auth_header())
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_ngo_session_returns_organization_only_for_eligible_ngos(db, client):
+    _add_ngo(db)
+    _publisher(db)
+    endpoint = "/api/v1/auth/ngo-session"
+
+    assert client.get(endpoint).status_code == 401
+    assert client.get(endpoint, headers=_auth_header(2)).status_code == 403
+
+    response = client.get(endpoint, headers=_auth_header())
+    assert response.status_code == 200
+    assert response.json() == {"data": {"organization_id": 1}}
+
+
+@pytest.mark.parametrize("reason", ["invited", "pending", "suspended", "disabled"])
+def test_ngo_session_matches_browse_authorization(db, client, reason):
+    _add_ngo(db)
+    if reason == "invited":
+        db.get(OrganizationMembership, 1).member_status = MemberStatus.invited
+    elif reason in {"pending", "suspended"}:
+        db.get(Organization, 1).verification_status = VerificationStatus(reason)
+    else:
+        db.get(User, 1).account_status = AccountStatus.disabled
+    db.commit()
+
+    headers = _auth_header()
+    for path in ("/api/v1/auth/ngo-session", "/api/v1/donations"):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 403

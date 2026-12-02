@@ -7,9 +7,10 @@ import {
 } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, EMPTY, finalize, map, of, switchMap } from 'rxjs';
+import { catchError, EMPTY, finalize, map, of, switchMap, tap } from 'rxjs';
 
-import { RegistrationApi } from '../services/registration-api';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+import { RegistrationApi, type LoginResponse } from '../services/registration-api';
 import { ApplicationResume, type SavedDraft } from '../services/application-resume';
 import { Router } from '@angular/router';
 
@@ -32,6 +33,7 @@ export class Login {
   });
   private readonly registrationApi = inject(RegistrationApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly navigationSession = inject(NavigationSessionService);
 
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
@@ -69,6 +71,7 @@ export class Login {
     }
 
     const { email, password } = this.form.getRawValue();
+    this.navigationSession.clear();
 
     this.isSubmitting.set(true);
 
@@ -83,7 +86,7 @@ export class Login {
           return of('Credentials verified.');
         }
 
-        return this.registrationApi.getMyApplications(data.access_token).pipe(
+        const loadApplicationStatus = () => this.registrationApi.getMyApplications(data.access_token).pipe(
           map(({ data: applications }) => {
             if (applications.length === 0) {
               this.applicationResume.context.set({
@@ -138,6 +141,20 @@ export class Login {
             return EMPTY;
           }),
         );
+
+        if (data.user.role !== 'ngo_staff') {
+          return loadApplicationStatus();
+        }
+
+        return this.connectNgoSession(data).pipe(
+          switchMap((outcome) => {
+            switch (outcome) {
+              case 'connected': return of('You are signed in.');
+              case 'application': return loadApplicationStatus();
+              case 'expired': return EMPTY;
+            }
+          }),
+        );
       }),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.isSubmitting.set(false)),
@@ -179,6 +196,36 @@ export class Login {
         },
       });
   }
+  private connectNgoSession(login: LoginResponse['data']) {
+    return this.registrationApi.getNgoSession(login.access_token).pipe(
+      tap(({ data }) => {
+        this.navigationSession.setAuthenticatedAccount({
+          userId: login.user.user_id,
+          role: 'ngo_staff',
+          isActive: true,
+          organizationId: data.organization_id,
+          membershipActive: true,
+          verificationStatus: 'approved',
+        }, login.access_token);
+      }),
+      map(() => 'connected' as const),
+      catchError((error: unknown) => {
+        if (error instanceof HttpErrorResponse) {
+          if (error.status === 401) {
+            this.loginError.set('Your session has expired. Please sign in again.');
+            return of('expired' as const);
+          }
+          if (error.status === 403) {
+            return of('application' as const);
+          }
+        }
+
+        this.loginError.set('We could not check your access to donations. Please sign in again.');
+        return of('application' as const);
+      }),
+    );
+  }
+
   uploadCorrection(input: HTMLInputElement, documentType: string): void {
     const application = this.rejectedApplication();
     if (!application || this.isSubmitting() || this.isResubmitting() || this.isUploadingCorrection()) {

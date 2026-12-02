@@ -17,6 +17,12 @@ export const routes: Routes = [
   },
 
   {
+    path: 'ngo/donations',
+    loadChildren: () =>
+      import('./features/ngo-donations/ngo-donations.routes').then(m => m.ngoDonationRoutes)
+  },
+
+  {
     path: 'register',
     title: 'Register | Meal Connect',
     loadComponent: () =>

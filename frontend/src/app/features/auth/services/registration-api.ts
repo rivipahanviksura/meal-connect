@@ -215,6 +215,12 @@ export class RegistrationApi {
   login(request: LoginRequest) {
     return this.api.post<LoginResponse>('auth/login', request);
   }
+  getNgoSession(accessToken: string) {
+    return this.api.get<{ data: { organization_id: number } }>(
+      'auth/ngo-session',
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+  }
   uploadVerificationDocument(
     applicationId: number,
     accessToken: string,

@@ -2,7 +2,8 @@
 <div class="app-shell">
   <app-header
     [isAuthenticated]="navigationSession.isAuthenticated()"
-    [logoutEnabled]="false"
+    [logoutEnabled]="navigationSession.accessToken() !== null"
+    (logoutRequested)="logout()"
   />
 
   @if (navigationSession.session().status === 'loading') {

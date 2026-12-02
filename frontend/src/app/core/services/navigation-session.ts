@@ -13,7 +13,10 @@ export class NavigationSessionService {
     status: 'anonymous'
   });
 
+  private readonly token = signal<string | null>(null);
+
   readonly session = this.state.asReadonly();
+  readonly accessToken = this.token.asReadonly();
 
   readonly account = computed<NavigationAccount | null>(() => {
     const current = this.state();
@@ -28,9 +31,10 @@ export class NavigationSessionService {
     return account !== null && account.isActive;
   });
 
-  setAuthenticatedAccount(account: NavigationAccount): void {
+  setAuthenticatedAccount(account: NavigationAccount, accessToken?: string): void {
     // Only the trusted authentication integration should call this
     // with an account resolved from the backend.
+    this.token.set(accessToken ?? null);
     this.state.set({
       status: 'authenticated',
       account
@@ -38,14 +42,17 @@ export class NavigationSessionService {
   }
 
   setAnonymous(): void {
+    this.token.set(null);
     this.state.set({ status: 'anonymous' });
   }
 
   setLoading(): void {
+    this.token.set(null);
     this.state.set({ status: 'loading' });
   }
 
   setError(): void {
+    this.token.set(null);
     this.state.set({ status: 'error' });
   }
 
