@@ -2,7 +2,7 @@
 <div class="app-shell">
   <app-header
     [isAuthenticated]="navigationSession.isAuthenticated()"
-    [logoutEnabled]="navigationSession.accessToken() !== null"
+    [logoutEnabled]="navigationSession.isAuthenticated()"
     (logoutRequested)="logout()"
   />
 

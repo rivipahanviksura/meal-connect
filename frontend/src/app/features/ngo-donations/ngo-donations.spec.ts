@@ -44,14 +44,14 @@ describe('NGO donation browsing', () => {
     });
     http = TestBed.inject(HttpTestingController);
     session = TestBed.inject(NavigationSessionService);
-    session.setAuthenticatedAccount({
+    session.establishSession({
       userId: 1,
       role: 'ngo_staff',
       isActive: true,
       organizationId: 2,
       membershipActive: true,
       verificationStatus: 'approved',
-    }, 'test-token');
+    }, 'test-token', 3600);
     fixture = TestBed.createComponent(NgoDonations);
   });
 
