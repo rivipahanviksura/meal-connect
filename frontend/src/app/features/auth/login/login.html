@@ -1,24 +1,56 @@
+
 <section aria-labelledby="login-title">
   <h1 id="login-title">Log in to Meal Connect</h1>
 
   <form class="mc-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
     @let email = form.controls.email;
     @let password = form.controls.password;
+
     @if (loginError(); as message) {
-      <p class="mc-field__error" role="alert">{{ message }}</p>
+      <p class="mc-field__error" role="alert">
+        {{ message }}
+      </p>
     }
 
     @if (loginMessage(); as message) {
       <p role="status">{{ message }}</p>
     }
-    @if (applicationResume.context()) {
-      <button type="button" (click)="continueApplication()">
-        Continue application
-      </button>
+
+    @if (canViewProfile() || applicationResume.context()) {
+      <div class="application-navigation">
+
+        @if (canViewProfile()) {
+          <button
+            id="view-organization-profile"
+            class="profile-navigation-button"
+            type="button"
+            [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
+            (click)="viewOrganizationProfile()"
+          >
+            View Organization Profile
+          </button>
+        }
+
+        @if (applicationResume.context()) {
+          <button
+            id="continue-application"
+            class="continue-application-button"
+            type="button"
+            [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
+            (click)="continueApplication()"
+          >
+            Continue application
+          </button>
+        }
+
+      </div>
     }
 
     <div class="mc-field">
-      <label class="mc-field__label" for="login-email">Email address</label>
+      <label class="mc-field__label" for="login-email">
+        Email address
+      </label>
+
       <input
         class="mc-field__input"
         id="login-email"
@@ -30,16 +62,22 @@
         [attr.aria-describedby]="email.touched && email.invalid ? 'login-email-error' : null"
         [readOnly]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
       />
+
       @if (email.touched && email.invalid) {
         <p class="mc-field__error" id="login-email-error">
           {{ email.getError('server') ||
-        (email.hasError('required') ? 'Enter your email address.' : 'Enter a valid email address.') }}
+            (email.hasError('required')
+              ? 'Enter your email address.'
+              : 'Enter a valid email address.') }}
         </p>
       }
     </div>
 
     <div class="mc-field">
-      <label class="mc-field__label" for="login-password">Password</label>
+      <label class="mc-field__label" for="login-password">
+        Password
+      </label>
+
       <input
         class="mc-field__input"
         id="login-password"
@@ -51,6 +89,7 @@
         [attr.aria-describedby]="password.touched && password.invalid ? 'login-password-error' : null"
         [readOnly]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
       />
+
       @if (password.touched && password.invalid) {
         <p class="mc-field__error" id="login-password-error">
           {{ password.getError('server') || 'Enter your password.' }}
@@ -59,36 +98,62 @@
     </div>
 
     <div class="mc-form-actions">
-      <button type="submit" [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()">
-        {{ isSubmitting() ? 'Logging in…' : 'Log in' }}
+      <button
+        class="login-submit-button"
+        type="submit"
+        [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
+      >
+        {{ isSubmitting() ? 'Logging in...' : 'Log in' }}
       </button>
     </div>
   </form>
 
   @if (resubmitError(); as message) {
-    <p class="mc-field__error" role="alert">{{ message }}</p>
+    <p class="mc-field__error" role="alert">
+      {{ message }}
+    </p>
   }
 
   @if (correctionError(); as message) {
-    <p class="mc-field__error" role="alert">{{ message }}</p>
+    <p class="mc-field__error" role="alert">
+      {{ message }}
+    </p>
   }
 
   @if (canResubmit()) {
-    <fieldset [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()">
+    <fieldset
+      [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
+    >
       <legend>Upload a corrected document</legend>
 
       <div class="mc-field">
-        <label class="mc-field__label" for="correction-type">Document type</label>
-        <select #correctionType class="mc-field__select" id="correction-type">
+        <label class="mc-field__label" for="correction-type">
+          Document type
+        </label>
+
+        <select
+          #correctionType
+          class="mc-field__select"
+          id="correction-type"
+        >
           <option value="">Select a document type</option>
-          <option value="registration_certificate">Registration certificate</option>
-          <option value="representative_authorization">Representative authorization</option>
-          <option value="supporting_document">Supporting document</option>
+          <option value="registration_certificate">
+            Registration certificate
+          </option>
+          <option value="representative_authorization">
+            Representative authorization
+          </option>
+          <option value="supporting_document">
+            Supporting document
+          </option>
         </select>
       </div>
 
       <div class="mc-field mc-file-upload">
-        <label class="mc-field__label" for="correction-file">Corrected file</label>
+        <label class="mc-field__label" for="correction-file">
+          Corrected file
+        </label>
+
         <input
           #correctionFile
           id="correction-file"
@@ -96,11 +161,20 @@
           accept=".pdf,.jpg,.jpeg,.png"
           aria-describedby="correction-file-hint"
         />
-        <p class="mc-field__hint" id="correction-file-hint">PDF, JPG or PNG. Maximum 5 MiB.</p>
+
+        <p class="mc-field__hint" id="correction-file-hint">
+          PDF, JPG or PNG. Maximum 5 MiB.
+        </p>
       </div>
 
-      <button type="button" (click)="uploadCorrection(correctionFile, correctionType.value)">
-        {{ isUploadingCorrection() ? 'Uploading…' : 'Upload corrected document' }}
+      <button
+        class="correction-upload-button"
+        type="button"
+        (click)="uploadCorrection(correctionFile, correctionType.value)"
+      >
+        {{ isUploadingCorrection()
+          ? 'Uploading...'
+          : 'Upload corrected document' }}
       </button>
     </fieldset>
 
@@ -109,9 +183,18 @@
     }
 
     <p>Resubmit after your requested corrections have been saved.</p>
+
     <div class="mc-form-actions">
-      <button id="resubmit-application" type="button" [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()" (click)="resubmit()">
-        {{ isResubmitting() ? 'Resubmitting…' : 'Resubmit for review' }}
+      <button
+        id="resubmit-application"
+        class="resubmit-application-button"
+        type="button"
+        [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
+        (click)="resubmit()"
+      >
+        {{ isResubmitting()
+          ? 'Resubmitting...'
+          : 'Resubmit for review' }}
       </button>
     </div>
   }
