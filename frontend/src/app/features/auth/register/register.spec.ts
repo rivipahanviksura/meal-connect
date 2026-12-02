@@ -53,11 +53,11 @@ describe('Register', () => {
 
     expect(
       page.querySelector('#businessName')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter a registered business name (up to 180 characters).');
+    ).toBe('Enter your registered business name.');
 
     expect(
       page.querySelector('#businessRegistrationNumber')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter a valid registration number (up to 100 characters).');
+    ).toBe('Enter a valid registration number.');
   });
 
   it('renders field-level validation messages for invalid NGO name and registration number', () => {
@@ -75,11 +75,11 @@ describe('Register', () => {
 
     expect(
       page.querySelector('#ngoName')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter a registered NGO name (up to 180 characters).');
+    ).toBe('Enter your registered organization name.');
 
     expect(
       page.querySelector('#ngoRegistrationNumber')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter an NGO registration number (up to 100 characters).');
+    ).toBe('Enter your NGO registration number.');
   });
 
   it('rejects missing and whitespace-only required account fields', () => {
