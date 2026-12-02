@@ -16,7 +16,7 @@
       <p role="status">{{ message }}</p>
     }
 
-    @if (canViewProfile() || applicationResume.context()) {
+    @if (canViewProfile() || canContinueApplication()) {
       <div class="application-navigation">
 
         @if (canViewProfile()) {
@@ -31,7 +31,7 @@
           </button>
         }
 
-        @if (applicationResume.context()) {
+        @if (canContinueApplication()) {
           <button
             id="continue-application"
             class="continue-application-button"

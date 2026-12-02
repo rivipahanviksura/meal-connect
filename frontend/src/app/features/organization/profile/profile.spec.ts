@@ -8,7 +8,8 @@ import { vi } from 'vitest';
 
 import { Profile } from './profile';
 import { OrganizationProfileApi } from '../services/organization-profile-api';
-import { OrganizationProfileSession } from '../services/organization-profile-session';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+import { ActionPermissionsService } from '../../../core/services/action-permissions';
 
 import {
   ApplicationStatus,
@@ -32,8 +33,18 @@ describe('MEAL-86 Organization Profile', () => {
 
   const sessionMock = {
     accessToken: token.asReadonly(),
-    clearSession: vi.fn(),
+    setError: vi.fn(() => token.set(null)),
+    clear: vi.fn(),
+    expireSessionIfNeeded: vi.fn(() => false),
+    refreshAccountContext: vi.fn(() => of(true)),
     isAuthenticated: vi.fn(() => token() !== null)
+  };
+
+  const permissionsMock = {
+    canViewOwnApplication: signal(true),
+    canUploadApplicationDocuments: signal(true),
+    canSubmitApplication: signal(true),
+    canResubmitApplication: signal(true)
   };
 
   function makeApplication(
@@ -158,12 +169,21 @@ describe('MEAL-86 Organization Profile', () => {
   beforeEach(async () => {
     token.set('test-token');
     vi.resetAllMocks();
+    sessionMock.setError.mockImplementation(() => token.set(null));
+
+    sessionMock.expireSessionIfNeeded.mockReturnValue(false);
+    sessionMock.refreshAccountContext.mockReturnValue(of(true));
+
+    permissionsMock.canViewOwnApplication.set(true);
+    permissionsMock.canUploadApplicationDocuments.set(true);
+    permissionsMock.canSubmitApplication.set(true);
+    permissionsMock.canResubmitApplication.set(true);
 
     sessionMock.isAuthenticated.mockImplementation(
       () => token() !== null
     );
 
-    sessionMock.clearSession.mockImplementation(
+    sessionMock.clear.mockImplementation(
       () => token.set(null)
     );
 
@@ -205,7 +225,11 @@ describe('MEAL-86 Organization Profile', () => {
           useValue: profileApiMock
         },
         {
-          provide: OrganizationProfileSession,
+          provide: ActionPermissionsService,
+          useValue: permissionsMock
+        },
+        {
+          provide: NavigationSessionService,
           useValue: sessionMock
         }
       ]
@@ -323,7 +347,7 @@ describe('MEAL-86 Organization Profile', () => {
 
     render();
 
-    expect(sessionMock.clearSession).toHaveBeenCalled();
+    expect(sessionMock.clear).toHaveBeenCalled();
     expect(pageText()).toContain('Your session has expired');
   });
 
@@ -663,7 +687,7 @@ describe('MEAL-86 Organization Profile', () => {
     selectFile(makeValidFile());
     component.uploadSelectedDocument();
 
-    expect(sessionMock.clearSession).toHaveBeenCalled();
+    expect(sessionMock.clear).toHaveBeenCalled();
     expect(component.application()).toBeNull();
     expect(component.selectedFile()).toBeNull();
 
@@ -913,7 +937,7 @@ describe('MEAL-86 Organization Profile', () => {
 
     component.submitDraft();
 
-    expect(sessionMock.clearSession).toHaveBeenCalled();
+    expect(sessionMock.clear).toHaveBeenCalled();
     expect(component.application()).toBeNull();
 
     expect(component.errorMessage()).toContain(
@@ -1039,4 +1063,193 @@ describe('MEAL-86 Organization Profile', () => {
 
     expect(button.disabled).toBe(false);
   });
+
+  // MEAL-86 shared-session security tests
+
+  it('blocks profile loading without view permission', () => {
+    permissionsMock.canViewOwnApplication.set(false);
+
+    render();
+
+    expect(profileApiMock.getMyProfile)
+      .not.toHaveBeenCalled();
+
+    expect(component.application()).toBeNull();
+  });
+
+  it('blocks uploads when shared upload permission is denied', () => {
+    render();
+
+    permissionsMock.canUploadApplicationDocuments.set(false);
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+
+    expect(component.canEdit()).toBe(false);
+
+    expect(profileApiMock.uploadDocument)
+      .not.toHaveBeenCalled();
+  });
+
+  it('blocks submission when shared submit permission is denied', () => {
+    render();
+
+    permissionsMock.canSubmitApplication.set(false);
+
+    component.submitDraft();
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  it('blocks resubmission when shared permission is denied', () => {
+    setApplicationStatus('rejected');
+
+    render();
+
+    permissionsMock.canResubmitApplication.set(false);
+
+    component.resubmitRejected();
+
+    expect(profileApiMock.resubmitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  it('clears profile data after logout', () => {
+    render();
+
+    selectFile(makeValidFile());
+
+    token.set(null);
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+    expect(component.selectedFile()).toBeNull();
+  });
+
+  it('clears previous profile data when the token changes', () => {
+    render();
+
+    selectFile(makeValidFile());
+
+    token.set('different-account-token');
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+    expect(component.selectedFile()).toBeNull();
+
+    component.uploadSelectedDocument();
+    component.submitDraft();
+
+    expect(profileApiMock.uploadDocument)
+      .not.toHaveBeenCalled();
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  it('ignores a profile response from an old session', () => {
+    const response = new Subject<MyApplicationsResponse>();
+
+    profileApiMock.getMyProfile.mockReturnValue(response);
+
+    render();
+
+    token.set('new-session-token');
+
+    response.next(
+      makeResponse([makeApplication('draft')])
+    );
+
+    response.complete();
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+  });
+
+  it('does not clear a new session when an old upload returns 401', () => {
+    const upload = new Subject<unknown>();
+
+    profileApiMock.uploadDocument.mockReturnValue(upload);
+
+    render();
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+
+    token.set('new-session-token');
+
+    upload.error(
+      makeApiError(401, 'UNAUTHORIZED', 'Expired session.')
+    );
+
+    fixture.detectChanges();
+
+    expect(token()).toBe('new-session-token');
+    expect(sessionMock.clear).not.toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+  });
+
+  it('fails closed on an unexpected submission status', () => {
+    profileApiMock.submitApplication.mockReturnValue(
+      of({
+        data: {
+          status: 'draft'
+        }
+      })
+    );
+
+    render();
+
+    component.submitDraft();
+
+    expect(sessionMock.setError).toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+
+    expect(sessionMock.refreshAccountContext)
+      .not.toHaveBeenCalled();
+  });
+
+  it('waits for account context refresh before reloading the profile', () => {
+    const refresh = new Subject<boolean>();
+
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+
+    render();
+
+    setApplicationStatus('pending_verification');
+
+    component.submitDraft();
+
+    expect(component.submitting()).toBe(true);
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(1);
+
+    refresh.next(true);
+    refresh.complete();
+
+    expect(component.submitting()).toBe(false);
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(2);
+
+    expect(component.isPending()).toBe(true);
+  });
+
+  it('does not reload the profile when account context refresh fails', () => {
+    sessionMock.refreshAccountContext.mockReturnValue(of(false));
+
+    render();
+
+    component.submitDraft();
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(1);
+  });
+
 });

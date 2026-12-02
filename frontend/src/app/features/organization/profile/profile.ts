@@ -1,6 +1,7 @@
 
 import {
   Component,
+  effect,
   OnInit,
   DestroyRef,
   computed,
@@ -10,13 +11,16 @@ import {
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActionPermissionsService } from
+  '../../../core/services/action-permissions';
+
 import { Router } from '@angular/router';
 
 import { OrganizationProfileApi } from
   '../services/organization-profile-api';
 
-import { OrganizationProfileSession } from
-  '../services/organization-profile-session';
+import { NavigationSessionService } from
+  '../../../core/services/navigation-session';
 
 import {
   APPLICATION_STATUS_LABELS,
@@ -40,7 +44,9 @@ export class Profile implements OnInit {
     inject(OrganizationProfileApi);
 
   private readonly profileSession =
-    inject(OrganizationProfileSession);
+    inject(NavigationSessionService);
+
+  private readonly permissions = inject(ActionPermissionsService);
 
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -86,14 +92,19 @@ export class Profile implements OnInit {
   readonly canEdit = computed(() => {
     const status = this.application()?.status;
 
-    return status === 'draft' || status === 'rejected';
+    return (
+      this.permissions.canUploadApplicationDocuments() &&
+      (status === 'draft' || status === 'rejected')
+    );
   });
 
   readonly canSubmitDraft = computed(() =>
+    this.permissions.canSubmitApplication() &&
     this.application()?.status === 'draft'
   );
 
   readonly canResubmit = computed(() =>
+    this.permissions.canResubmitApplication() &&
     this.application()?.status === 'rejected'
   );
 
@@ -109,6 +120,35 @@ export class Profile implements OnInit {
     this.application()?.status === 'suspended'
   );
 
+  private readonly initialAccessToken =
+    this.profileSession.accessToken();
+
+  constructor() {
+    effect(() => {
+      if (
+        !this.profileSession.accessToken() ||
+        this.profileSession.accessToken() !== this.initialAccessToken ||
+        !this.permissions.canViewOwnApplication()
+      ) {
+        this.application.set(null);
+        this.selectedFile.set(null);
+        this.successMessage.set(null);
+        this.documentSuccess.set('');
+        this.documentError.set('');
+      }
+    });
+  }
+
+  private isCurrentSession(accessToken: string): boolean {
+    return (
+      !this.profileSession.expireSessionIfNeeded() &&
+      this.profileSession.accessToken() === accessToken &&
+      this.initialAccessToken === accessToken &&
+      this.profileSession.isAuthenticated() &&
+      this.permissions.canViewOwnApplication()
+    );
+  }
+
   ngOnInit(): void {
     this.loadProfile();
   }
@@ -121,7 +161,7 @@ export class Profile implements OnInit {
 
     const accessToken = this.profileSession.accessToken();
 
-    if (!accessToken) {
+    if (!accessToken || !this.isCurrentSession(accessToken)) {
       this.application.set(null);
       this.selectedFile.set(null);
       this.loading.set(false);
@@ -142,6 +182,11 @@ export class Profile implements OnInit {
       )
       .subscribe({
         next: (response) => {
+          if (!this.isCurrentSession(accessToken)) {
+            this.loading.set(false);
+            this.submitting.set(false);
+            return;
+          }
           const profile = response.data[0] ?? null;
 
           this.application.set(profile);
@@ -154,6 +199,12 @@ export class Profile implements OnInit {
         },
 
         error: (error: unknown) => {
+          if (!this.isCurrentSession(accessToken)) {
+            this.loading.set(false);
+            this.uploading.set(false);
+            this.submitting.set(false);
+            return;
+          }
           this.loading.set(false);
           this.application.set(null);
           this.selectedFile.set(null);
@@ -162,7 +213,7 @@ export class Profile implements OnInit {
             error instanceof HttpErrorResponse &&
             error.status === 401
           ) {
-            this.profileSession.clearSession();
+            this.profileSession.clear();
 
             this.errorMessage.set(
               'Your session has expired. Please sign in again.'
@@ -268,7 +319,7 @@ export class Profile implements OnInit {
     this.documentError.set('');
     this.documentSuccess.set('');
 
-    if (!accessToken) {
+    if (!accessToken || !this.isCurrentSession(accessToken)) {
       this.documentError.set(
         'Your session is unavailable. Please sign in again.'
       );
@@ -295,6 +346,10 @@ export class Profile implements OnInit {
       )
       .subscribe({
         next: () => {
+          if (!this.isCurrentSession(accessToken)) {
+            this.uploading.set(false);
+            return;
+          }
           this.uploading.set(false);
           this.selectedFile.set(null);
 
@@ -304,12 +359,18 @@ export class Profile implements OnInit {
         },
 
         error: (error: unknown) => {
+          if (!this.isCurrentSession(accessToken)) {
+            this.loading.set(false);
+            this.uploading.set(false);
+            this.submitting.set(false);
+            return;
+          }
           this.uploading.set(false);
 
           if (error instanceof HttpErrorResponse) {
 
             if (error.status === 401) {
-              this.profileSession.clearSession();
+              this.profileSession.clear();
               this.application.set(null);
               this.selectedFile.set(null);
 
@@ -384,7 +445,7 @@ export class Profile implements OnInit {
     this.documentSuccess.set('');
     this.successMessage.set(null);
 
-    if (!accessToken) {
+    if (!accessToken || !this.isCurrentSession(accessToken)) {
       this.documentError.set(
         'Your session is unavailable. Please sign in again.'
       );
@@ -416,8 +477,24 @@ export class Profile implements OnInit {
       )
       .subscribe({
         next: (response) => {
+          if (!this.isCurrentSession(accessToken)) {
+            this.loading.set(false);
+            this.submitting.set(false);
+            return;
+          }
           this.submitting.set(false);
           this.selectedFile.set(null);
+
+          if (response?.data?.status !== 'pending_verification') {
+            this.application.set(null);
+            this.profileSession.setError();
+
+            this.errorMessage.set(
+              'We could not confirm submission. Please sign in again to check your application status.'
+            );
+
+            return;
+          }
 
           // Use the status returned by the backend.
           this.application.set({
@@ -427,23 +504,50 @@ export class Profile implements OnInit {
             draft_details: null
           });
 
-          // Reload the authoritative application state.
-          this.loadProfile();
+          this.submitting.set(true);
 
-          this.successMessage.set(
-            resubmit
-              ? 'Application resubmitted successfully.'
-              : 'Application submitted successfully.'
-          );
+          this.profileSession
+            .refreshAccountContext()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(refreshed => {
+              this.submitting.set(false);
+
+              if (
+                !refreshed ||
+                !this.isCurrentSession(accessToken)
+              ) {
+                this.application.set(null);
+
+                this.errorMessage.set(
+                  'Please sign in again to check your application status.'
+                );
+
+                return;
+              }
+
+              this.loadProfile();
+
+              this.successMessage.set(
+                resubmit
+                  ? 'Application resubmitted successfully.'
+                  : 'Application submitted successfully.'
+              );
+            });
         },
 
         error: (error: unknown) => {
+          if (!this.isCurrentSession(accessToken)) {
+            this.loading.set(false);
+            this.uploading.set(false);
+            this.submitting.set(false);
+            return;
+          }
           this.submitting.set(false);
 
           if (error instanceof HttpErrorResponse) {
 
             if (error.status === 401) {
-              this.profileSession.clearSession();
+              this.profileSession.clear();
               this.application.set(null);
               this.selectedFile.set(null);
 
