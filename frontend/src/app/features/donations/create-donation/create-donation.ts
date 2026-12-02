@@ -13,13 +13,14 @@ import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
-import { AccessTokenStore } from '../../../core/services/access-token-store';
 import {
   apiErrorMessage,
   httpStatus,
   parseApiError,
   type ApiFieldError,
 } from '../../../core/models/api-error';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+import { ActionPermissionsService } from '../../../core/services/action-permissions';
 import {
   DonationsApi,
   type CreateDonationRequest,
@@ -77,7 +78,7 @@ interface DonationFormValue {
   category: string;
   customCategory: string;
   description: string;
-  totalQuantity: string;
+  totalQuantity: number | null;
   quantityUnit: string;
   allergenInfo: string;
   storageInstructions: string;
@@ -89,7 +90,7 @@ interface DonationFormValue {
 }
 
 type DonationFormControls = {
-  [K in keyof DonationFormValue]: FormControl<string>;
+  [K in keyof DonationFormValue]: FormControl<DonationFormValue[K]>;
 };
 
 export type DonationFormControlName = keyof DonationFormValue;
@@ -146,9 +147,16 @@ const SERVER_FIELD_MAP: Record<string, DonationFormControlName> = {
 const notBlank: ValidatorFn = (control: AbstractControl) =>
   String(control.value ?? '').trim() ? null : { required: true };
 
-/** Positive number with at most two decimal places (backend NUMERIC(12, 2)). */
+/**
+ * Positive number with at most two decimal places (backend NUMERIC(12, 2)).
+ *
+ * Angular's number-input value accessor stores a number (or null), while
+ * tests/programmatic callers may still provide a string. Normalize both
+ * shapes instead of assuming the control value is always a string.
+ */
 function quantityValidator(control: AbstractControl): ValidationErrors | null {
-  const raw = String(control.value ?? '').trim();
+  const value: unknown = control.value;
+  const raw = String(value ?? '').trim();
 
   if (!raw) {
     return { required: true };
@@ -160,7 +168,7 @@ function quantityValidator(control: AbstractControl): ValidationErrors | null {
 
   const quantity = Number(raw);
 
-  if (!(quantity > 0)) {
+  if (!Number.isFinite(quantity) || quantity <= 0) {
     return { invalidQuantity: true };
   }
 
@@ -173,16 +181,47 @@ function dateTimeValidator(control: AbstractControl): ValidationErrors | null {
     : null;
 }
 
+/**
+ * Meal Connect business time is Asia/Colombo (UTC+05:30, no DST).
+ * `datetime-local` values are wall-clock times, so parse their calendar
+ * fields explicitly instead of letting `Date` apply the browser timezone
+ * or silently roll impossible dates (for example February 30) forward.
+ */
+const DATE_TIME_LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+const COLOMBO_UTC_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
 function toTime(value: unknown): number | null {
   const raw = String(value ?? '').trim();
+  const match = DATE_TIME_LOCAL.exec(raw);
 
-  if (!raw) {
+  if (!match) {
     return null;
   }
 
-  const time = new Date(raw).getTime();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] ?? '0');
+  const millisecond = Number((match[7] ?? '').padEnd(3, '0') || '0');
 
-  return Number.isNaN(time) ? null : time;
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  if (day < 1 || day > daysInMonth[month - 1]) {
+    return null;
+  }
+
+  const localAsUtc = new Date(0);
+  localAsUtc.setUTCFullYear(year, month - 1, day);
+  localAsUtc.setUTCHours(hour, minute, second, millisecond);
+
+  return localAsUtc.getTime() - COLOMBO_UTC_OFFSET_MS;
 }
 
 /** `pickup_deadline` must be strictly after `available_from`. */
@@ -235,9 +274,24 @@ const dateTime = (required: boolean): FormControl<string> =>
     validators: required ? [notBlank, dateTimeValidator] : [dateTimeValidator],
   });
 
-/** Converts a `datetime-local` value into a timezone-aware ISO 8601 string. */
+/**
+ * Converts a Colombo `datetime-local` value into a timezone-aware UTC
+ * ISO 8601 string. The equivalent instant is unchanged; only the offset
+ * representation differs from the MEAL-110 example.
+ */
 function toIsoDateTime(localValue: string): string {
-  return new Date(localValue).toISOString();
+  const time = toTime(localValue);
+
+  if (time === null) {
+    throw new RangeError('Invalid datetime-local value.');
+  }
+
+  return new Date(time).toISOString();
+}
+
+/** Converts the number input's runtime value without calling string methods on it. */
+function toQuantity(value: unknown): number {
+  return typeof value === 'number' ? value : Number(String(value ?? '').trim());
 }
 
 function toKebab(name: DonationFormControlName): string {
@@ -255,10 +309,14 @@ export class CreateDonation {
   protected readonly quantityUnitSuggestions = QUANTITY_UNIT_SUGGESTIONS;
   protected readonly limits = FIELD_LIMITS;
 
-  protected readonly accessToken = inject(AccessTokenStore).token;
-
+  private readonly navigationSession = inject(NavigationSessionService);
+  private readonly actionPermissions = inject(ActionPermissionsService);
   private readonly donationsApi = inject(DonationsApi);
   private readonly destroyRef = inject(DestroyRef);
+
+  /** Shared MEAL-82/MEAL-227 session and permission state. */
+  protected readonly accessToken = this.navigationSession.accessToken;
+  protected readonly canCreateDonation = this.actionPermissions.canCreateDonation;
 
   readonly form = new FormGroup<DonationFormControls>(
     {
@@ -272,8 +330,7 @@ export class CreateDonation {
         validators: [Validators.maxLength(FIELD_LIMITS.category)],
       }),
       description: optionalText(FIELD_LIMITS.description),
-      totalQuantity: new FormControl('', {
-        nonNullable: true,
+      totalQuantity: new FormControl<number | null>(null, {
         validators: [quantityValidator],
       }),
       quantityUnit: requiredText(FIELD_LIMITS.quantityUnit),
@@ -311,15 +368,21 @@ export class CreateDonation {
 
   constructor() {
     for (const name of CONTROL_NAMES) {
-      this.form.controls[name].valueChanges
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe(() => {
-          this.serverErrors.delete(name);
+      const control: AbstractControl = this.form.controls[name];
 
-          if (name === 'pickupDeadline') {
-            this.publishDeadlinePassed.set(false);
-          }
-        });
+      control.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+        this.serverErrors.delete(name);
+
+        if (name === 'category') {
+          this.serverErrors.delete('customCategory');
+        }
+
+        if (name === 'pickupDeadline') {
+          this.publishDeadlinePassed.set(false);
+        }
+
+        this.refreshInvalidFields();
+      });
     }
   }
 
@@ -427,16 +490,27 @@ export class CreateDonation {
       return;
     }
 
-    const token = this.accessToken();
-
     this.submitError.set(null);
     this.publishDeadlinePassed.set(false);
     this.serverErrors.clear();
     this.form.markAllAsTouched();
 
+    const sessionExpired = this.navigationSession.expireSessionIfNeeded();
+    const token = this.accessToken();
+
     if (!token) {
       this.invalidFields.set([]);
-      this.submitError.set('Sign in with an approved restaurant account to save this listing.');
+      this.submitError.set(
+        sessionExpired
+          ? 'Your session has expired. Sign in again to save this listing.'
+          : 'Sign in with an approved restaurant account to save this listing.',
+      );
+      return;
+    }
+
+    if (!this.canCreateDonation()) {
+      this.invalidFields.set([]);
+      this.submitError.set('Your account is not approved to create donation listings.');
       return;
     }
 
@@ -488,7 +562,7 @@ export class CreateDonation {
       title: trimmed(value.title),
       category: value.category === 'other' ? trimmed(value.customCategory) : value.category,
       description: optional(value.description),
-      total_quantity: Number(trimmed(value.totalQuantity)),
+      total_quantity: toQuantity(value.totalQuantity),
       quantity_unit: trimmed(value.quantityUnit),
       allergen_info: optional(value.allergenInfo),
       storage_instructions: optional(value.storageInstructions),
@@ -498,6 +572,15 @@ export class CreateDonation {
       pickup_address: trimmed(value.pickupAddress),
       pickup_city: trimmed(value.pickupCity),
     };
+  }
+
+  /** Recompute the summary after each correction without waiting for resubmit. */
+  private refreshInvalidFields(): void {
+    if (this.invalidFields().length === 0) {
+      return;
+    }
+
+    this.invalidFields.set(CONTROL_NAMES.filter((name) => this.errorFor(name) !== null));
   }
 
   private hasFutureDeadline(): boolean {
@@ -517,6 +600,8 @@ export class CreateDonation {
     const body = response instanceof HttpErrorResponse ? response.error : response;
 
     if (status === 401) {
+      // Keep logout/expiry behaviour identical to the shared MEAL-82 session.
+      this.navigationSession.clear();
       this.submitError.set('Your session has expired. Sign in again to save this listing.');
       return;
     }
@@ -539,10 +624,17 @@ export class CreateDonation {
     const invalid = new Set(this.invalidFields());
 
     for (const fieldError of fields) {
-      const name = SERVER_FIELD_MAP[fieldError.field];
+      let name = SERVER_FIELD_MAP[fieldError.field];
 
       if (!name) {
         continue;
+      }
+
+      // The backend sees the merged free-text category, so an error for
+      // `category` belongs on the custom-category input while "Other" is
+      // selected.
+      if (name === 'category' && this.form.controls.category.value === 'other') {
+        name = 'customCategory';
       }
 
       this.serverErrors.set(name, fieldError.message);

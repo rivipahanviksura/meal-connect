@@ -4,7 +4,23 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 
 import { CreateDonation } from './create-donation';
-import { AccessTokenStore } from '../../../core/services/access-token-store';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+import type { NavigationAccount } from '../../../core/models/navigation-account';
+
+const restaurant: NavigationAccount = {
+  userId: 1,
+  role: 'business_staff',
+  isActive: true,
+  accountStatus: 'active',
+  organizationId: 10,
+  organizationType: 'restaurant',
+  membershipStatus: 'active',
+  membershipRole: 'owner',
+  membershipActive: true,
+  verificationStatus: 'approved',
+  applicationStatus: 'verified',
+  canAccessOrganizationFeatures: true,
+};
 
 const REQUIRED_CONTROL_IDS = [
   'donation-title',
@@ -26,20 +42,23 @@ const OPTIONAL_CONTROL_IDS = [
 
 const CREATE_ENDPOINT = { method: 'POST', url: '/api/v1/donations' };
 
-/** `datetime-local` value for now + hours, with seconds removed. */
-function localInput(hoursAhead: number): string {
-  const date = new Date(Date.now() + hoursAhead * 3_600_000);
+const COLOMBO_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
-  date.setSeconds(0, 0);
+/** Colombo `datetime-local` value for now + hours, with seconds removed. */
+function localInput(hoursAhead: number): string {
+  const date = new Date(Date.now() + hoursAhead * 3_600_000 + COLOMBO_OFFSET_MS);
+
+  date.setUTCSeconds(0, 0);
 
   const pad = (value: number) => String(value).padStart(2, '0');
 
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
-    date.getDate(),
-  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(
+    date.getUTCDate(),
+  )}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
 }
 
-const iso = (value: string) => new Date(value).toISOString();
+/** Expected UTC instant for a Colombo wall-clock `datetime-local` value. */
+const iso = (value: string) => new Date(`${value}:00+05:30`).toISOString();
 
 function validValues() {
   return {
@@ -47,7 +66,7 @@ function validValues() {
     category: 'prepared_meal',
     customCategory: '',
     description: '  Cooked for the lunch service  ',
-    totalQuantity: '50',
+    totalQuantity: 50,
     quantityUnit: ' portions ',
     allergenInfo: '',
     storageInstructions: '',
@@ -85,6 +104,7 @@ function savedDonation(status: 'draft' | 'available') {
 describe('CreateDonation – surplus food listing controls', () => {
   let fixture: ComponentFixture<CreateDonation>;
   let http: HttpTestingController;
+  let session: NavigationSessionService;
   let page: HTMLElement;
 
   function button(label: string): HTMLButtonElement {
@@ -114,7 +134,8 @@ describe('CreateDonation – surplus food listing controls', () => {
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     }).compileComponents();
 
-    TestBed.inject(AccessTokenStore).set('test-access-token');
+    session = TestBed.inject(NavigationSessionService);
+    session.establishSession(restaurant, 'test-access-token', 3_600);
 
     fixture = TestBed.createComponent(CreateDonation);
     await fixture.whenStable();
@@ -126,6 +147,7 @@ describe('CreateDonation – surplus food listing controls', () => {
 
   afterEach(() => {
     http.verify();
+    session.clear();
   });
 
   it('renders every listing control with a label, required marker and guidance', () => {
@@ -283,7 +305,7 @@ describe('CreateDonation – surplus food listing controls', () => {
     http.expectNone(CREATE_ENDPOINT);
   });
 
-  it.each(['0', '-5', '1.234', 'abc'])('rejects the quantity "%s"', (quantity) => {
+  it.each([0, -5, 1.234])('rejects the numeric quantity %s', (quantity) => {
     fill({ ...validValues(), totalQuantity: quantity });
 
     button('Save as draft').click();
@@ -295,8 +317,30 @@ describe('CreateDonation – surplus food listing controls', () => {
     http.expectNone(CREATE_ENDPOINT);
   });
 
-  it('accepts a quantity with two decimal places', () => {
-    fill({ ...validValues(), totalQuantity: '12.50' });
+  it('rejects a non-numeric runtime quantity value', () => {
+    fill(validValues());
+    fixture.componentInstance.form.controls.totalQuantity.setValue('abc' as unknown as number);
+    fixture.detectChanges();
+
+    button('Save as draft').click();
+    fixture.detectChanges();
+
+    expect(text('#donation-total-quantity-error')).toBe(
+      'Enter a quantity greater than 0 with up to two decimal places.',
+    );
+    http.expectNone(CREATE_ENDPOINT);
+  });
+
+  it('accepts a quantity from an actual number-input DOM event', () => {
+    fill(validValues());
+
+    const input = page.querySelector<HTMLInputElement>('#donation-total-quantity')!;
+    input.value = '12.50';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+
+    // Angular's number value accessor stores a number, not a string.
+    expect(fixture.componentInstance.form.controls.totalQuantity.value).toBe(12.5);
 
     button('Save as draft').click();
     fixture.detectChanges();
@@ -372,11 +416,12 @@ describe('CreateDonation – surplus food listing controls', () => {
     fixture.detectChanges();
 
     expect(text('[role="alert"].mc-feedback')).toContain('session has expired');
-    expect(button('Save as draft').disabled).toBe(false);
+    expect(session.accessToken()).toBeNull();
+    expect(button('Save as draft').disabled).toBe(true);
   });
 
   it('asks the user to sign in when no access token is available', () => {
-    TestBed.inject(AccessTokenStore).clear();
+    session.clear();
     fixture.detectChanges();
 
     expect(text('.mc-feedback--warning')).toContain('Sign in required');
@@ -401,5 +446,114 @@ describe('CreateDonation – surplus food listing controls', () => {
     expect(page.querySelector('form')).not.toBeNull();
     expect(fixture.componentInstance.form.getRawValue().title).toBe('');
     expect(page.querySelector('#validation-summary')).toBeNull();
+  });
+
+  it('refreshes the validation summary as fields are corrected', () => {
+    button('Save as draft').click();
+    fixture.detectChanges();
+
+    expect(page.querySelectorAll('#validation-summary li')).toHaveLength(8);
+
+    fill(validValues());
+
+    expect(page.querySelector('#validation-summary')).toBeNull();
+  });
+
+  it.each(['2026-02-30T10:00', '2026-13-01T10:00', '2026-01-01T25:00'])(
+    'rejects the impossible datetime-local value %s',
+    (value) => {
+      fill({ ...validValues(), availableFrom: value });
+
+      button('Save as draft').click();
+      fixture.detectChanges();
+
+      expect(text('#donation-available-from-error')).toBe('Enter a valid date and time.');
+      http.expectNone(CREATE_ENDPOINT);
+    },
+  );
+
+  it('serializes Colombo wall-clock values as the equivalent UTC instant', () => {
+    fill({
+      ...validValues(),
+      availableFrom: '2026-12-02T18:00',
+      pickupDeadline: '2026-12-02T20:00',
+    });
+
+    button('Save as draft').click();
+    fixture.detectChanges();
+
+    const request = http.expectOne(CREATE_ENDPOINT);
+
+    expect(request.request.body.available_from).toBe('2026-12-02T12:30:00.000Z');
+    expect(request.request.body.pickup_deadline).toBe('2026-12-02T14:30:00.000Z');
+    request.flush({ data: savedDonation('draft') });
+  });
+
+  it('maps a backend category error to the custom-category control', () => {
+    fill({
+      ...validValues(),
+      category: 'other',
+      customCategory: 'Cooked seafood',
+    });
+
+    button('Save as draft').click();
+    fixture.detectChanges();
+
+    http.expectOne(CREATE_ENDPOINT).flush(
+      {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Please correct the invalid request fields.',
+          fields: [
+            {
+              field: 'category',
+              message: 'This food category is not allowed.',
+              code: 'value_error',
+            },
+          ],
+        },
+      },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    fixture.detectChanges();
+
+    expect(text('#donation-custom-category-error')).toBe('This food category is not allowed.');
+  });
+
+  it('disables saving when the shared permissions deny donation creation', () => {
+    session.establishSession(
+      { ...restaurant, canAccessOrganizationFeatures: false },
+      'restricted-token',
+      60,
+    );
+    fixture.detectChanges();
+
+    expect(text('.mc-feedback--warning')).toContain('Donation access unavailable');
+    expect(button('Save as draft').disabled).toBe(true);
+    expect(button('Save and publish').disabled).toBe(true);
+  });
+
+  it('keeps the shared session when the backend returns 403', () => {
+    fill(validValues());
+
+    button('Save as draft').click();
+    fixture.detectChanges();
+
+    http.expectOne(CREATE_ENDPOINT).flush(
+      {
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Your organization is not approved to create donations yet.',
+          fields: [],
+        },
+      },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    fixture.detectChanges();
+
+    expect(text('.mc-feedback--error .mc-feedback__message')).toBe(
+      'Your organization is not approved to create donations yet.',
+    );
+    expect(session.accessToken()).toBe('test-access-token');
   });
 });

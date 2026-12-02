@@ -42,6 +42,13 @@
             <a class="text-link" routerLink="/login">Sign in</a>
           </p>
         </div>
+      } @else if (!canCreateDonation()) {
+        <div class="mc-feedback mc-feedback--warning" role="status">
+          <p class="mc-feedback__title">Donation access unavailable</p>
+          <p class="mc-feedback__message">
+            Your account must be an approved restaurant with an active membership to save a listing.
+          </p>
+        </div>
       }
 
       <form class="mc-form donation-form" [formGroup]="form" (ngSubmit)="save('draft')" novalidate>
@@ -454,14 +461,14 @@
           <button
             type="submit"
             class="secondary-action"
-            [disabled]="isSaving() !== null || !accessToken()"
+            [disabled]="isSaving() !== null || !accessToken() || !canCreateDonation()"
           >
             {{ isSaving() === 'draft' ? 'Saving…' : 'Save as draft' }}
           </button>
           <button
             type="button"
             class="primary-action"
-            [disabled]="isSaving() !== null || !accessToken()"
+            [disabled]="isSaving() !== null || !accessToken() || !canCreateDonation()"
             (click)="save('available')"
           >
             {{ isSaving() === 'available' ? 'Publishing…' : 'Save and publish' }}
