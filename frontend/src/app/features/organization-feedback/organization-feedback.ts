@@ -5,6 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { finalize, of, switchMap } from 'rxjs';
 import {
+  ApiFieldError,
   ApplicationSummaryItem,
   BackendDocumentType,
   DOCUMENT_TYPE_OPTIONS,
@@ -51,6 +52,7 @@ export class OrganizationFeedback implements OnInit {
         this.loading.set(false);
       },
       error: (err: unknown) => {
+        this.application.set(null);
         this.applyApiError(err, 'Unable to load verification status.');
         this.loading.set(false);
       },
@@ -119,12 +121,13 @@ export class OrganizationFeedback implements OnInit {
   }
 
   protected canResubmit(status: string | undefined): boolean {
+    const normalized = (status ?? '').trim().toLowerCase();
     return (
-      status === 'rejected' ||
-      status === 'request_corrections' ||
-      status === 'corrections_requested' ||
-      status === 'needs_correction' ||
-      status === 'correction_requested'
+      normalized === 'rejected' ||
+      normalized === 'request_corrections' ||
+      normalized === 'corrections_requested' ||
+      normalized === 'needs_correction' ||
+      normalized === 'correction_requested'
     );
   }
 
@@ -140,8 +143,25 @@ export class OrganizationFeedback implements OnInit {
   ): { message: string; fields: Record<string, string[]> } {
     const httpErr = err instanceof HttpErrorResponse ? err : null;
     const status = httpErr?.status ?? (err as { status?: number } | null)?.status;
+
+    const normalizedErr =
+      err && typeof err === 'object' && 'fields' in err && Array.isArray((err as { fields?: unknown }).fields)
+        ? (err as {
+          message?: string;
+          code?: string;
+          fields: ApiFieldError[];
+          originalError?: unknown;
+        })
+        : null;
+
+    const sourceHttpErr =
+      httpErr ??
+      (normalizedErr?.originalError instanceof HttpErrorResponse
+        ? normalizedErr.originalError
+        : null);
+
     const payload =
-      httpErr?.error ?? (err as { error?: unknown } | null)?.error ?? err;
+      sourceHttpErr?.error ?? (err as { error?: unknown } | null)?.error ?? err;
 
     const errObj =
       payload && typeof payload === 'object'
@@ -149,15 +169,37 @@ export class OrganizationFeedback implements OnInit {
           (payload as Record<string, unknown>))
         : null;
 
-    const code = typeof errObj?.['code'] === 'string' ? errObj['code'] : undefined;
+    const code =
+      normalizedErr?.code ??
+      (typeof errObj?.['code'] === 'string' ? errObj['code'] : undefined);
+
     const rawMsg =
-      typeof errObj?.['message'] === 'string' && errObj['message'].trim().length > 0
+      (normalizedErr?.message && normalizedErr.message.trim().length > 0
+        ? normalizedErr.message.trim()
+        : undefined) ??
+      (typeof errObj?.['message'] === 'string' && errObj['message'].trim().length > 0
         ? errObj['message'].trim()
-        : undefined;
+        : undefined);
 
     const fields: Record<string, string[]> = {};
-    const rawFields = errObj?.['fields'];
-    if (rawFields && typeof rawFields === 'object') {
+    const rawFields = normalizedErr?.fields ?? errObj?.['fields'];
+
+    if (Array.isArray(rawFields)) {
+      for (const item of rawFields) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          typeof (item as ApiFieldError).field === 'string' &&
+          typeof (item as ApiFieldError).message === 'string'
+        ) {
+          const fieldName = (item as ApiFieldError).field.trim();
+          const fieldMessage = (item as ApiFieldError).message.trim();
+          if (fieldName && fieldMessage) {
+            fields[fieldName] = [...(fields[fieldName] ?? []), fieldMessage];
+          }
+        }
+      }
+    } else if (rawFields && typeof rawFields === 'object') {
       for (const [key, val] of Object.entries(rawFields as Record<string, unknown>)) {
         if (Array.isArray(val)) {
           fields[key] = val.map((item) => String(item));

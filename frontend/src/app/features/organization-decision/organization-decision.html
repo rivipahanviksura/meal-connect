@@ -36,9 +36,10 @@
         <ul>
           @for (doc of app.documents; track doc.document_id ?? doc.id) {
             <li>
-              {{ doc.original_filename || doc.name }}
+              <strong>{{ doc.original_filename || doc.name }}</strong>
+              @if (doc.document_type) { ({{ doc.document_type }}) }
               @if (doc.review_status || doc.status) { — {{ doc.review_status || doc.status }} }
-              @if (doc.review_note || doc.note) { ({{ doc.review_note || doc.note }}) }
+              @if (doc.review_note || doc.note) { — Note: {{ doc.review_note || doc.note }} }
             </li>
           }
         </ul>
@@ -73,16 +74,20 @@
 
       <div>
         <label for="decision-review-note">
-          Review Note (Required, min 10 characters for all decisions)
+          Review Note (Required, {{ minReviewNoteLength }}–{{ maxReviewNoteLength }} characters for all decisions)
         </label>
         <textarea
           id="decision-review-note"
-          rows="3"
-          minlength="10"
+          rows="4"
+          [attr.minlength]="minReviewNoteLength"
+          [attr.maxlength]="maxReviewNoteLength"
           [ngModel]="reviewNote()"
           (ngModelChange)="onReviewNoteChange($event)"
           [disabled]="submitting()"
         ></textarea>
+        <p aria-live="polite">
+          {{ trimmedReviewNoteLength() }} / {{ maxReviewNoteLength }} characters (min {{ minReviewNoteLength }})
+        </p>
 
         @if (fieldErrors()['review_note']?.length) {
           <p role="alert">

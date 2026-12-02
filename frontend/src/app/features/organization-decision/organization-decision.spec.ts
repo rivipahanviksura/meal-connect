@@ -69,6 +69,8 @@ describe('OrganizationDecision', () => {
       resubmitApplication: vi.fn(),
     };
 
+    const paramMap = convertToParamMap({ id: '101' });
+
     await TestBed.configureTestingModule({
       imports: [OrganizationDecision],
       providers: [
@@ -76,8 +78,9 @@ describe('OrganizationDecision', () => {
         {
           provide: ActivatedRoute,
           useValue: {
+            paramMap: of(paramMap),
             snapshot: {
-              paramMap: convertToParamMap({ id: '101' }),
+              paramMap,
             },
           },
         },
@@ -339,7 +342,10 @@ describe('OrganizationDecision', () => {
       providers: [
         {
           provide: NavigationSessionService,
-          useValue: { session: sessionSignal.asReadonly() },
+          useValue: {
+            session: sessionSignal.asReadonly(),
+            expireSessionIfNeeded: vi.fn().mockReturnValue(false),
+          },
         },
       ],
     });

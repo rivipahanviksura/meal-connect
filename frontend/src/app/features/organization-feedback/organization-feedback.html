@@ -42,7 +42,7 @@
       @if (canResubmit(currentStatus)) {
         <div>
           <h3>Reviewer Feedback</h3>
-          <p>{{ app.review_note || 'Please address the requested corrections before resubmitting.' }}</p>
+          <p>{{ app.review_note || app.correction_note || 'Please address the requested corrections before resubmitting.' }}</p>
 
           <div>
             <label for="correction-document-type">Document Type</label>

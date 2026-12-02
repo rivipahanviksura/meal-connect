@@ -110,6 +110,8 @@ describe('OrganizationFeedback', () => {
     expect(optionValues).toEqual([
       'registration_certificate',
       'representative_authorization',
+      'trade_licence',
+      'food_premises_certificate',
       'supporting_document',
     ]);
 

@@ -1,5 +1,16 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, Input, OnInit, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  Input,
+  OnChanges,
+  OnInit,
+  signal,
+  SimpleChanges,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -12,7 +23,8 @@ import {
 } from '../../core/models/navigation-account';
 import { OrganizationVerificationService } from '../../core/services/organization-verification.service';
 
-const MIN_REVIEW_NOTE_LENGTH = 10;
+export const MIN_REVIEW_NOTE_LENGTH = 10;
+export const MAX_REVIEW_NOTE_LENGTH = 2000;
 
 @Component({
   selector: 'app-organization-decision',
@@ -20,11 +32,15 @@ const MIN_REVIEW_NOTE_LENGTH = 10;
   imports: [CommonModule, FormsModule],
   templateUrl: './organization-decision.html',
 })
-export class OrganizationDecision implements OnInit {
+export class OrganizationDecision implements OnInit, OnChanges {
   private readonly verificationService = inject(OrganizationVerificationService);
   private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
 
   @Input() applicationId?: number | string;
+
+  protected readonly minReviewNoteLength = MIN_REVIEW_NOTE_LENGTH;
+  protected readonly maxReviewNoteLength = MAX_REVIEW_NOTE_LENGTH;
 
   protected readonly loading = signal(true);
   protected readonly submitting = signal(false);
@@ -36,6 +52,10 @@ export class OrganizationDecision implements OnInit {
   protected selectedAction = signal<DecisionAction>('approve');
   protected reviewNote = signal('');
   protected confirmRequested = signal(false);
+
+  protected readonly trimmedReviewNoteLength = computed(
+    () => this.reviewNote().trim().length
+  );
 
   protected readonly canApproveDocuments = computed(() => {
     const docs = this.application()?.documents ?? [];
@@ -49,13 +69,48 @@ export class OrganizationDecision implements OnInit {
   private resolvedId: number | string | null = null;
 
   ngOnInit(): void {
-    this.resolvedId =
-      this.applicationId ?? this.route.snapshot.paramMap.get('id');
-    this.loadApplication();
+    this.route.paramMap
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        const nextId = this.applicationId ?? params.get('id');
+        if (nextId !== this.resolvedId) {
+          this.resolvedId = nextId;
+          this.resetComponentStateForTarget();
+          this.loadApplication();
+        }
+      });
+
+    if (this.resolvedId === null) {
+      this.resolvedId =
+        this.applicationId ?? this.route.snapshot?.paramMap?.get('id') ?? null;
+      this.loadApplication();
+    }
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['applicationId']) {
+      const nextId =
+        this.applicationId ?? this.route.snapshot?.paramMap?.get('id') ?? null;
+      if (nextId !== this.resolvedId) {
+        this.resolvedId = nextId;
+        this.resetComponentStateForTarget();
+        this.loadApplication();
+      }
+    }
+  }
+
+  private resetComponentStateForTarget(): void {
+    this.application.set(null);
+    this.errorMessage.set(null);
+    this.fieldErrors.set({});
+    this.successMessage.set(null);
+    this.confirmRequested.set(false);
+    this.reviewNote.set('');
   }
 
   loadApplication(): void {
     if (!this.resolvedId) {
+      this.application.set(null);
       this.errorMessage.set('Application ID is missing.');
       this.loading.set(false);
       return;
@@ -71,6 +126,7 @@ export class OrganizationDecision implements OnInit {
         this.loading.set(false);
       },
       error: (err: unknown) => {
+        this.application.set(null);
         this.applyApiError(err, 'Unable to load application details.');
         this.loading.set(false);
       },
@@ -110,6 +166,10 @@ export class OrganizationDecision implements OnInit {
     const trimmedNote = this.reviewNote().trim();
     if (trimmedNote.length < MIN_REVIEW_NOTE_LENGTH) {
       return `Please enter a review note of at least ${MIN_REVIEW_NOTE_LENGTH} characters for all decisions.`;
+    }
+
+    if (trimmedNote.length > MAX_REVIEW_NOTE_LENGTH) {
+      return `Review note must not exceed ${MAX_REVIEW_NOTE_LENGTH} characters.`;
     }
 
     if (this.selectedAction() === 'approve' && !this.canApproveDocuments()) {

@@ -92,13 +92,14 @@ export type NavigationSession =
 
 
 
-
 export type DecisionAction = 'approve' | 'reject' | 'request_corrections';
 export type AdminDecisionValue = 'approved' | 'rejected' | 'request_corrections';
 
 export type BackendDocumentType =
   | 'registration_certificate'
   | 'representative_authorization'
+  | 'trade_licence'
+  | 'food_premises_certificate'
   | 'supporting_document';
 
 export interface DocumentTypeOption {
@@ -109,6 +110,8 @@ export interface DocumentTypeOption {
 export const DOCUMENT_TYPE_OPTIONS: DocumentTypeOption[] = [
   { value: 'registration_certificate', label: 'Registration Certificate' },
   { value: 'representative_authorization', label: 'Representative Authorization' },
+  { value: 'trade_licence', label: 'Trade Licence' },
+  { value: 'food_premises_certificate', label: 'Food Premises Certificate' },
   { value: 'supporting_document', label: 'Supporting Document' },
 ];
 
@@ -134,7 +137,7 @@ export interface StatusHistoryItem {
   changed_by_name?: string | null;
   changed_at?: string | null;
 
-  // Fallback / legacy fields
+
   status?: string;
   verification_status?: string;
   action?: string;

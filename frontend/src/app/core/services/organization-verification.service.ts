@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
-import { catchError, map, Observable, throwError } from 'rxjs';
+import { catchError, map, Observable, switchMap, throwError } from 'rxjs';
 import { Api } from './api';
+import { NavigationSessionService } from './navigation-session';
 import {
   AdminDecisionResponse,
   ApiFieldError,
@@ -13,6 +14,7 @@ import {
 
 export interface NormalizedApiError {
   originalError: unknown;
+  status?: number;
   message: string;
   code?: string;
   fields: ApiFieldError[];
@@ -23,84 +25,88 @@ export interface NormalizedApiError {
 })
 export class OrganizationVerificationService {
   private readonly api = inject(Api);
+  private readonly sessionService = inject(NavigationSessionService);
 
   private getAuthRequestOptions(): { headers?: Record<string, string> } | null {
-    const token = this.resolveAccessToken();
+    if (this.sessionService.expireSessionIfNeeded()) {
+      return null;
+    }
+
+    const token = this.sessionService.accessToken()?.trim();
     if (!token) {
       return null;
     }
 
+    const normalizedToken = token.replace(/^Bearer\s+/i, '');
     return {
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${normalizedToken}`,
       },
     };
   }
 
-  private resolveAccessToken(): string {
-    if (typeof window === 'undefined') {
-      return '';
-    }
-
-    const storageKeys = [
-      'access_token',
-      'accessToken',
-      'token',
-      'auth_token',
-      'authToken',
-    ];
-
-    for (const key of storageKeys) {
-      const localValue = window.localStorage?.getItem(key)?.trim();
-      if (localValue) {
-        return localValue.replace(/^Bearer\s+/i, '');
-      }
-
-      const sessionValue = window.sessionStorage?.getItem(key)?.trim();
-      if (sessionValue) {
-        return sessionValue.replace(/^Bearer\s+/i, '');
-      }
-    }
-
-    return '';
-  }
-
   private missingTokenError(): Observable<never> {
-    return throwError(() => new Error('Missing authentication access token.'));
+    const normalizedError: NormalizedApiError = {
+      originalError: null,
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      message: 'Your session has expired or you are not signed in. Please log in again.',
+      fields: [],
+    };
+    return throwError(() => normalizedError);
   }
 
   private normalizeApiError(
     err: unknown,
     fallbackMessage: string
   ): Observable<never> {
-    const backendError = (
-      err as {
+    const httpErr = err as {
+      status?: number;
+      message?: string;
+      error?: {
+        message?: string;
+        code?: string;
+        fields?: unknown;
         error?: {
           message?: string;
           code?: string;
-          fields?: ApiFieldError[];
+          fields?: unknown;
         };
-        message?: string;
-      }
-    )?.error;
+      };
+    };
 
-    const fields = Array.isArray(backendError?.fields)
-      ? backendError.fields.filter(
-        (item): item is ApiFieldError =>
-          Boolean(item) &&
-          typeof item.field === 'string' &&
-          typeof item.message === 'string' &&
-          typeof item.code === 'string'
-      )
-      : [];
+    const outerError = httpErr?.error;
+    const nestedError =
+      outerError && typeof outerError === 'object' && outerError.error
+        ? outerError.error
+        : outerError;
+
+    const rawFields = Array.isArray(nestedError?.fields)
+      ? nestedError.fields
+      : Array.isArray(outerError?.fields)
+        ? outerError.fields
+        : [];
+
+    const fields: ApiFieldError[] = rawFields.filter(
+      (item): item is ApiFieldError =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as ApiFieldError).field === 'string' &&
+        typeof (item as ApiFieldError).message === 'string'
+    );
+
+    const code = nestedError?.code ?? outerError?.code;
+    const extractedMessage =
+      nestedError?.message ||
+      outerError?.message ||
+      httpErr?.message ||
+      fallbackMessage;
 
     const normalizedError: NormalizedApiError = {
       originalError: err,
-      message:
-        backendError?.message ||
-        (err as { message?: string })?.message ||
-        fallbackMessage,
-      code: backendError?.code,
+      status: httpErr?.status,
+      message: extractedMessage,
+      code,
       fields,
     };
 
@@ -164,6 +170,9 @@ export class OrganizationVerificationService {
         options
       )
       .pipe(
+        switchMap((res) =>
+          this.sessionService.refreshAccountContext().pipe(map(() => res))
+        ),
         catchError((err) =>
           this.normalizeApiError(err, 'Failed to resubmit application.')
         )
@@ -228,6 +237,9 @@ export class OrganizationVerificationService {
             status: res?.data?.status ?? '',
           },
         })),
+        switchMap((normalizedRes) =>
+          this.sessionService.refreshAccountContext().pipe(map(() => normalizedRes))
+        ),
         catchError((err) =>
           this.normalizeApiError(err, 'Failed to submit verification decision.')
         )
