@@ -6,6 +6,7 @@ import type {
   ApiErrorEnvelope,
   ApiFieldError,
   CreateDonationRequest,
+  DonationDetailResponse,
   DonationResponse,
   UpdateDonationRequest,
 } from '../models/donation';
@@ -110,6 +111,12 @@ export class DonationApi {
     accessToken: string,
   ): Observable<DonationResponse> {
     return this.http.patch<DonationResponse>(`${this.donationsUrl}/${donationId}`, request, {
+      headers: this.authorizationHeaders(accessToken),
+    });
+  }
+
+  getDonation(donationId: number, accessToken: string): Observable<DonationDetailResponse> {
+    return this.http.get<DonationDetailResponse>(`${this.donationsUrl}/${donationId}`, {
       headers: this.authorizationHeaders(accessToken),
     });
   }

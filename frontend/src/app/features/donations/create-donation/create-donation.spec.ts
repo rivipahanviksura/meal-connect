@@ -5,7 +5,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { CreateDonation } from './create-donation';
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import type { NavigationAccount } from '../../../core/models/navigation-account';
-import type { DonationData } from '../models/donation';
+import type { DonationData, DonationDetailData } from '../models/donation';
 
 describe('CreateDonation – MEAL-92', () => {
   let fixture: ComponentFixture<CreateDonation>;
@@ -49,6 +49,16 @@ describe('CreateDonation – MEAL-92', () => {
       status: 'draft',
       created_at: '2026-11-15T02:00:00Z',
       updated_at: '2026-11-15T02:00:00Z',
+      ...overrides,
+    };
+  }
+
+  function detail(overrides: Partial<DonationDetailData> = {}): DonationDetailData {
+    const { created_by_user_id: _createdByUserId, ...rest } = donation();
+
+    return {
+      ...rest,
+      remaining_quantity: '50.00',
       ...overrides,
     };
   }
@@ -292,7 +302,23 @@ describe('CreateDonation – MEAL-92', () => {
       }),
     });
 
-    await fixture.whenStable();
+    const detailRequest = await vi.waitFor(() =>
+      http.expectOne({
+        method: 'GET',
+        url: '/api/v1/donations/6',
+      }),
+    );
+
+    expect(detailRequest.request.headers.get('Authorization')).toBe('Bearer test-token');
+
+    detailRequest.flush({
+      data: detail({
+        status: 'available',
+        updated_at: '2026-11-15T02:10:00Z',
+      }),
+    });
+
+    await vi.waitFor(() => expect(component.isSubmitting()).toBe(false));
     fixture.detectChanges();
 
     expect(component.published()).toBe(true);
@@ -347,10 +373,140 @@ describe('CreateDonation – MEAL-92', () => {
       }),
     });
 
+    const detailRequest = await vi.waitFor(() =>
+      http.expectOne({
+        method: 'GET',
+        url: '/api/v1/donations/6',
+      }),
+    );
+
+    detailRequest.flush({
+      data: detail({
+        title: 'Updated rice packets',
+        status: 'available',
+      }),
+    });
+
     await fixture.whenStable();
 
     expect(component.published()).toBe(true);
     expect(component.savedDonation()?.title).toBe('Updated rice packets');
+  });
+
+  it('refreshes the published donation from the detail endpoint', async () => {
+    fillValidForm();
+
+    component.publish();
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/v1/donations',
+      })
+      .flush({ data: donation() }, { status: 201, statusText: 'Created' });
+
+    const publishRequest = await vi.waitFor(() =>
+      http.expectOne({
+        method: 'POST',
+        url: '/api/v1/donations/6/publish',
+      }),
+    );
+
+    publishRequest.flush({ data: donation({ status: 'available' }) });
+
+    const detailRequest = await vi.waitFor(() =>
+      http.expectOne({
+        method: 'GET',
+        url: '/api/v1/donations/6',
+      }),
+    );
+
+    detailRequest.flush({
+      data: detail({
+        status: 'available',
+        updated_at: '2026-11-15T03:00:00Z',
+        remaining_quantity: '50.00',
+      }),
+    });
+
+    await vi.waitFor(() => expect(component.isSubmitting()).toBe(false));
+    fixture.detectChanges();
+
+    expect(component.savedDonation()?.status).toBe('available');
+    expect(component.savedDonation()?.updated_at).toBe('2026-11-15T03:00:00Z');
+    expect(component.isSubmitting()).toBe(false);
+  });
+
+  it('keeps the publish result when the detail refresh fails', async () => {
+    fillValidForm();
+
+    component.publish();
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/v1/donations',
+      })
+      .flush({ data: donation() }, { status: 201, statusText: 'Created' });
+
+    const publishRequest = await vi.waitFor(() =>
+      http.expectOne({
+        method: 'POST',
+        url: '/api/v1/donations/6/publish',
+      }),
+    );
+
+    publishRequest.flush({ data: donation({ status: 'available' }) });
+
+    const detailRequest = await vi.waitFor(() =>
+      http.expectOne({
+        method: 'GET',
+        url: '/api/v1/donations/6',
+      }),
+    );
+
+    detailRequest.flush(
+      {
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Donation not found.',
+          fields: [],
+        },
+      },
+      { status: 404, statusText: 'Not Found' },
+    );
+
+    await vi.waitFor(() => expect(component.isSubmitting()).toBe(false));
+    fixture.detectChanges();
+
+    expect(component.published()).toBe(true);
+    expect(component.savedDonation()?.status).toBe('available');
+    expect(component.errorMessage()).toBeNull();
+    expect(component.successMessage()).toContain('published successfully');
+    expect(component.isSubmitting()).toBe(false);
+  });
+
+  it('disables publishing when the saved donation is no longer a draft', () => {
+    fillValidForm();
+    component.savedDonation.set(donation({ status: 'available' }));
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const publishButton = element.querySelector<HTMLButtonElement>(
+      '.create-donation__actions .primary-action',
+    );
+
+    expect(component.canPublishSavedDraft()).toBe(false);
+    expect(publishButton?.disabled).toBe(true);
+
+    component.publish();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/donations',
+    });
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/donations/6/publish',
+    });
   });
 
   it('shows backend field validation errors on the matching controls', async () => {
@@ -403,6 +559,11 @@ describe('CreateDonation – MEAL-92', () => {
         .querySelector('#donation-pickup-deadline')
         ?.getAttribute('aria-invalid'),
     ).toBe('true');
+    expect(
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('#donation-allergens')
+        ?.getAttribute('aria-describedby'),
+    ).toBe('allergen-hint allergenInfo-error');
     expect(component.errorMessage()).toBe('Please correct the invalid request fields.');
   });
 
