@@ -21,7 +21,7 @@ import {
   donationApiErrorMessage,
   parseDonationApiError,
 } from '../services/donation-api';
-import type { CreateDonationRequest, DonationData } from '../models/donation';
+import type { CreateDonationRequest, DonationData, DonationDetailData } from '../models/donation';
 
 type DonationFormControls = {
   title: FormControl<string>;
@@ -227,7 +227,7 @@ export class CreateDonation {
   readonly isSubmitting = computed(() => this.activeAction() !== null);
 
   readonly submitted = signal(false);
-  readonly savedDonation = signal<DonationData | null>(null);
+  readonly savedDonation = signal<DonationData | DonationDetailData | null>(null);
   readonly published = signal(false);
   readonly successMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
@@ -235,7 +235,16 @@ export class CreateDonation {
 
   readonly isPublished = computed(() => this.published());
 
-  readonly canPublishSavedDraft = computed(() => this.savedDonation()?.status === 'draft');
+  /**
+   * Publish eligibility for the saved listing. With no saved donation yet,
+   * publishing saves the draft first (MEAL-226 workflow). A listing that has
+   * already left the draft state is never publishable again.
+   */
+  readonly canPublishSavedDraft = computed(() => {
+    const donation = this.savedDonation();
+
+    return donation === null || donation.status === 'draft';
+  });
 
   constructor() {
     for (const control of Object.values(this.form.controls)) {
@@ -420,6 +429,8 @@ export class CreateDonation {
       this.successMessage.set(
         `Donation #${publishedDonation.data.donation_id} was published successfully. Its status is now available to verified NGOs.`,
       );
+
+      await this.refreshPublishedDonation(publishedDonation.data.donation_id, accessToken);
     } catch (error) {
       this.showApiError(
         error,
@@ -456,6 +467,26 @@ export class CreateDonation {
     return firstValueFrom(
       this.donationApi.createDonation({ ...request, status: 'draft' }, accessToken),
     ).then(({ data }) => data);
+  }
+
+  /**
+   * Re-read the donation after publishing so the status card reflects the
+   * authoritative server state. A failed refresh must not turn a successful
+   * publish into an error, so the publish response stays on screen.
+   */
+  private async refreshPublishedDonation(donationId: number, accessToken: string): Promise<void> {
+    try {
+      const detail = await firstValueFrom(this.donationApi.getDonation(donationId, accessToken));
+
+      // The form may have been reset for a new donation while the refresh ran.
+      if (this.savedDonation()?.donation_id !== donationId) {
+        return;
+      }
+
+      this.savedDonation.set(detail.data);
+    } catch {
+      // Keep the data returned by the publish endpoint.
+    }
   }
 
   private createRequest(): CreateDonationRequest {

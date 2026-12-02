@@ -35,6 +35,18 @@ export interface DonationResponse {
 }
 
 /**
+ * GET /api/v1/donations/{donation_id} — MEAL-62 DonationDetailData contract.
+ * The detail payload omits created_by_user_id and adds remaining_quantity.
+ */
+export interface DonationDetailData extends Omit<DonationData, 'created_by_user_id'> {
+  remaining_quantity: string;
+}
+
+export interface DonationDetailResponse {
+  data: DonationDetailData;
+}
+
+/**
  * New donation listings are always created as drafts. Publishing is a
  * separate, server-validated workflow.
  */

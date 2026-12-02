@@ -131,7 +131,7 @@
             formControlName="description"
             rows="4"
             [attr.aria-invalid]="isFieldInvalid('description') ? 'true' : null"
-            aria-describedby="description-hint"
+            [attr.aria-describedby]="describedBy('description', 'description-hint')"
           ></textarea>
           <p class="mc-field__hint" id="description-hint">
             Optional. Describe the food, ingredients, packaging, and portion details that will help
@@ -336,7 +336,7 @@
             formControlName="storageInstructions"
             rows="3"
             [attr.aria-invalid]="isFieldInvalid('storageInstructions') ? 'true' : null"
-            aria-describedby="storage-hint"
+            [attr.aria-describedby]="describedBy('storageInstructions', 'storage-hint')"
           ></textarea>
           <p class="mc-field__hint" id="storage-hint">
             Optional. Explain refrigeration, heating, packaging, or other handling needed to keep
@@ -357,7 +357,7 @@
             formControlName="allergenInfo"
             rows="3"
             [attr.aria-invalid]="isFieldInvalid('allergenInfo') ? 'true' : null"
-            aria-describedby="allergen-hint"
+            [attr.aria-describedby]="describedBy('allergenInfo', 'allergen-hint')"
           ></textarea>
           <p class="mc-field__hint" id="allergen-hint">
             Optional, but important where known. List ingredients such as peanuts, milk, egg, soy,
@@ -380,7 +380,7 @@
       <button
         type="button"
         class="primary-action"
-        [disabled]="isSubmitting() || isPublished()"
+        [disabled]="isSubmitting() || isPublished() || !canPublishSavedDraft()"
         (click)="publish()"
       >
         {{ activeAction() === 'publish' ? 'Publishing…' : 'Publish donation' }}

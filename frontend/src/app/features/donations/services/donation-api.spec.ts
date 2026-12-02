@@ -101,6 +101,26 @@ describe('DonationApi – MEAL-92', () => {
     httpRequest.flush(response);
   });
 
+  it('reads a donation from GET /api/v1/donations/{id} with a bearer token', () => {
+    api.getDonation(6, 'test-token').subscribe();
+
+    const httpRequest = http.expectOne({
+      method: 'GET',
+      url: '/api/v1/donations/6',
+    });
+
+    expect(httpRequest.request.headers.get('Authorization')).toBe('Bearer test-token');
+
+    const { created_by_user_id: _createdByUserId, ...detailData } = response.data;
+
+    httpRequest.flush({
+      data: {
+        ...detailData,
+        remaining_quantity: '50.00',
+      },
+    });
+  });
+
   it('calls the MEAL-226 publish endpoint with an empty body', () => {
     api.publishDonation(6, 'test-token').subscribe();
 
