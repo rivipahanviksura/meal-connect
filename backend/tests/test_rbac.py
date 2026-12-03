@@ -34,7 +34,11 @@ def test_approved_business_allowed(organization_type):
 
 @pytest.mark.parametrize(
     "verification_status",
-    [VerificationStatus.pending, VerificationStatus.rejected],
+    [
+        VerificationStatus.pending,
+        VerificationStatus.rejected,
+        VerificationStatus.suspended,
+    ],
 )
 def test_unapproved_restaurant_blocked(verification_status):
     with pytest.raises(HTTPException) as error:
@@ -44,17 +48,20 @@ def test_unapproved_restaurant_blocked(verification_status):
             OrganizationType.restaurant,
             verification_status,
         )
+
     assert error.value.status_code == 403
 
 
 def test_ngo_cannot_use_restaurant_role():
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as error:
         require_restaurant(
             UserRole.ngo_staff,
             AccountStatus.active,
             OrganizationType.ngo,
             VerificationStatus.approved,
         )
+
+    assert error.value.status_code == 403
 
 
 def test_approved_ngo_allowed():
@@ -68,7 +75,11 @@ def test_approved_ngo_allowed():
 
 @pytest.mark.parametrize(
     "verification_status",
-    [VerificationStatus.pending, VerificationStatus.rejected],
+    [
+        VerificationStatus.pending,
+        VerificationStatus.rejected,
+        VerificationStatus.suspended,
+    ],
 )
 def test_unapproved_ngo_blocked(verification_status):
     with pytest.raises(HTTPException) as error:
@@ -78,27 +89,35 @@ def test_unapproved_ngo_blocked(verification_status):
             OrganizationType.ngo,
             verification_status,
         )
+
     assert error.value.status_code == 403
 
 
 def test_admin_allowed():
-    require_admin(UserRole.admin, AccountStatus.active)
+    require_admin(
+        UserRole.admin,
+        AccountStatus.active,
+    )
 
 
 def test_business_cannot_be_admin():
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as error:
         require_admin(
             UserRole.business_staff,
             AccountStatus.active,
         )
 
+    assert error.value.status_code == 403
+
 
 def test_inactive_admin_blocked():
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as error:
         require_admin(
             UserRole.admin,
             AccountStatus.suspended,
         )
+
+    assert error.value.status_code == 403
 
 
 def test_own_organization_allowed():
@@ -108,20 +127,27 @@ def test_own_organization_allowed():
 def test_other_organization_blocked():
     with pytest.raises(HTTPException) as error:
         require_ownership(1, 2)
+
     assert error.value.status_code == 403
 
 
 def test_own_approved_pickup_allowed():
     require_pickup_verification(
-        1, 1, RequestStatus.approved
+        1,
+        1,
+        RequestStatus.approved,
     )
 
 
 def test_other_restaurant_pickup_blocked():
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as error:
         require_pickup_verification(
-            1, 2, RequestStatus.approved
+            1,
+            2,
+            RequestStatus.approved,
         )
+
+    assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -136,24 +162,37 @@ def test_other_restaurant_pickup_blocked():
 def test_unapproved_pickup_blocked(request_status):
     with pytest.raises(HTTPException) as error:
         require_pickup_verification(
-            1, 1, request_status
+            1,
+            1,
+            request_status,
         )
+
     assert error.value.status_code == 403
 
 
-@pytest.mark.parametrize(
-    "pickup_status",
-    [PickupStatus.picked_up, PickupStatus.delivered],
-)
-def test_ngo_distribution_allowed(pickup_status):
-    require_distribution_access(5, 5, pickup_status)
+def test_ngo_distribution_allowed():
+    require_distribution_access(
+        5,
+        5,
+        PickupStatus.picked_up,
+        pin_verified=True,
+        handover_confirmed=True,
+        handover_actor_recorded=True,
+    )
 
 
 def test_other_ngo_distribution_blocked():
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException) as error:
         require_distribution_access(
-            5, 6, PickupStatus.picked_up
+            5,
+            6,
+            PickupStatus.picked_up,
+            pin_verified=True,
+            handover_confirmed=True,
+            handover_actor_recorded=True,
         )
+
+    assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -163,13 +202,83 @@ def test_other_ngo_distribution_blocked():
         PickupStatus.scheduled,
         PickupStatus.failed,
         PickupStatus.cancelled,
+        PickupStatus.delivered,
     ],
 )
-def test_distribution_before_collection_blocked(pickup_status):
+def test_distribution_before_collection_blocked(
+    pickup_status,
+):
     with pytest.raises(HTTPException) as error:
         require_distribution_access(
-            5, 5, pickup_status
+            5,
+            5,
+            pickup_status,
+            pin_verified=True,
+            handover_confirmed=True,
+            handover_actor_recorded=True,
         )
+
+    assert error.value.status_code == 409
+    assert error.value.detail == (
+        "INVALID_STATE_TRANSITION"
+    )
+
+
+@pytest.mark.parametrize(
+    "missing_evidence",
+    [
+        "pin_verified",
+        "handover_confirmed",
+        "handover_actor_recorded",
+    ],
+)
+def test_distribution_requires_handover_evidence(
+    missing_evidence,
+):
+    evidence = {
+        "pin_verified": True,
+        "handover_confirmed": True,
+        "handover_actor_recorded": True,
+    }
+
+    evidence[missing_evidence] = False
+
+    with pytest.raises(HTTPException) as error:
+        require_distribution_access(
+            5,
+            5,
+            PickupStatus.picked_up,
+            **evidence,
+        )
+
+    assert error.value.status_code == 409
+    assert error.value.detail == (
+        "INVALID_STATE_TRANSITION"
+    )
+
+
+def test_distribution_without_evidence_fails_closed():
+    with pytest.raises(HTTPException) as error:
+        require_distribution_access(
+            5,
+            5,
+            PickupStatus.picked_up,
+        )
+
+    assert error.value.status_code == 409
+    assert error.value.detail == (
+        "INVALID_STATE_TRANSITION"
+    )
+
+
+def test_distribution_checks_ownership_first():
+    with pytest.raises(HTTPException) as error:
+        require_distribution_access(
+            5,
+            6,
+            PickupStatus.scheduled,
+        )
+
     assert error.value.status_code == 403
 
 
@@ -181,6 +290,7 @@ def test_suspended_restaurant_blocked():
             OrganizationType.restaurant,
             VerificationStatus.approved,
         )
+
     assert error.value.status_code == 403
 
 
@@ -192,6 +302,7 @@ def test_business_cannot_use_ngo_role():
             OrganizationType.restaurant,
             VerificationStatus.approved,
         )
+
     assert error.value.status_code == 403
 
 
@@ -203,4 +314,5 @@ def test_wrong_organization_type_blocked():
             OrganizationType.ngo,
             VerificationStatus.approved,
         )
+
     assert error.value.status_code == 403
