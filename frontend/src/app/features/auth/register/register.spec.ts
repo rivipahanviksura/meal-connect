@@ -38,6 +38,57 @@ describe('Register', () => {
     expect(component).toBeTruthy();
   });
 
+  it('counts restored documents and accepts them for mandatory-document validation', () => {
+    component.selectAccountType('business');
+    component.persistedDocuments.set([
+      { document_id: 11, document_type: 'registration_certificate', original_filename: 'registration.pdf', content_type: 'application/pdf', file_size_bytes: 1200 },
+      { document_id: 12, document_type: 'food_premises_certificate', original_filename: 'food-premises.pdf', content_type: 'application/pdf', file_size_bytes: 1300 },
+      { document_id: 13, document_type: 'trade_licence', original_filename: 'trade-licence.pdf', content_type: 'application/pdf', file_size_bytes: 1400 },
+    ]);
+
+    expect(component.documentCount()).toBe(3);
+    expect(component.hasRequiredDocuments()).toBe(true);
+    expect(component.isDocumentUploaded('registration_certificate')).toBe(true);
+    expect(component.isDocumentUploaded('food_premises_certificate')).toBe(true);
+    expect(component.isDocumentUploaded('trade_licence')).toBe(true);
+  });
+
+  it('does not queue a restored document for another upload', () => {
+    component.persistedDocuments.set([
+      { document_id: 41, document_type: 'registration_certificate', original_filename: 'already-uploaded.pdf', content_type: 'application/pdf', file_size_bytes: 1200 },
+    ]);
+    const restoredTypeDuplicate = new File(['replacement'], 'registration-copy.pdf', { type: 'application/pdf' });
+    const newDocument = new File(['new'], 'supporting.pdf', { type: 'application/pdf' });
+    component.selectedDocuments.set([
+      { type: 'registration_certificate', file: restoredTypeDuplicate },
+      { type: 'supporting_document', file: newDocument },
+    ]);
+
+    expect(component.documentsPendingUpload()).toEqual([
+      { type: 'supporting_document', file: newDocument },
+    ]);
+  });
+
+  it('does not require business-specific documents for an NGO with a restored registration certificate', () => {
+    component.selectAccountType('ngo');
+    component.persistedDocuments.set([
+      { document_id: 21, document_type: 'registration_certificate', original_filename: 'ngo-registration.pdf', content_type: 'application/pdf', file_size_bytes: 1500 },
+    ]);
+
+    expect(component.hasRequiredDocuments()).toBe(true);
+    expect(component.documentCount()).toBe(1);
+  });
+
+  it('blocks business review when any mandatory document is missing from both restored and selected files', () => {
+    component.selectAccountType('business');
+    component.persistedDocuments.set([
+      { document_id: 31, document_type: 'registration_certificate', original_filename: 'registration.pdf', content_type: 'application/pdf', file_size_bytes: 1500 },
+      { document_id: 32, document_type: 'food_premises_certificate', original_filename: 'food.pdf', content_type: 'application/pdf', file_size_bytes: 1500 },
+    ]);
+
+    expect(component.hasRequiredDocuments()).toBe(false);
+  });
+
   it('renders field-level validation messages for invalid business name and registration number', () => {
     component.selectAccountType('business');
     component.businessForm.patchValue({

@@ -120,7 +120,7 @@
           {{
             businessCity.hasError('required')
               ? 'Enter the registered city.'
-              : 'Use 255 characters or fewer.'
+              : 'Use 120 characters or fewer.'
           }}
         </p>
       }
@@ -152,18 +152,20 @@
         type="email"
         formControlName="contactEmail"
         autocomplete="email"
+        [attr.aria-invalid]="form().controls.contactEmail.touched && form().controls.contactEmail.invalid ? 'true' : null"
+        [attr.aria-describedby]="form().controls.contactEmail.touched && form().controls.contactEmail.invalid ? 'business-contact-email-error' : null"
       />
 
       @if (form().controls.contactEmail.touched && form().controls.contactEmail.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter a valid organization contact email.
+        <p id="business-contact-email-error" class="field-error mc-field__error" role="alert">
+          {{ form().controls.contactEmail.hasError('required') ? 'Enter the organization contact email.' : 'Enter a valid email address.' }}
         </p>
       }
     </div>
 
     <div class="form-field mc-field">
       <label for="businessContactPhone">
-        Organization Contact Number *
+        Organization Contact Number (Optional)
       </label>
       <input
         class="mc-field__input"
@@ -171,11 +173,13 @@
         type="tel"
         formControlName="contactPhone"
         autocomplete="tel"
+        [attr.aria-invalid]="form().controls.contactPhone.touched && form().controls.contactPhone.invalid ? 'true' : null"
+        [attr.aria-describedby]="form().controls.contactPhone.touched && form().controls.contactPhone.invalid ? 'business-contact-phone-error' : null"
       />
 
       @if (form().controls.contactPhone.touched && form().controls.contactPhone.invalid) {
-        <p class="field-error mc-field__error" role="alert">
-          Enter your organization contact number.
+        <p id="business-contact-phone-error" class="field-error mc-field__error" role="alert">
+          Enter 7–15 digits using only +, spaces, brackets, hyphens or dots (maximum 25 characters).
         </p>
       }
     </div>
