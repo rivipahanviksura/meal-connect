@@ -21,7 +21,9 @@ import { finalize } from 'rxjs';
 
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { DonationApi } from '../services/donation-api';
-import type { Donation } from '../models/donation';
+import type { Donation, DonationPayload } from '../models/donation';
+
+const COLOMBO_OFFSET_MINUTES = 330;
 
 const nonWhitespace: ValidatorFn = (
   control: AbstractControl,
@@ -43,29 +45,13 @@ const donationDateValidator: ValidatorFn = (
     return null;
   }
 
-  const available = new Date(availableFrom).getTime();
-  const deadline = new Date(pickupDeadline).getTime();
-
-  if (
-    Number.isNaN(available) ||
-    Number.isNaN(deadline)
-  ) {
-    return null;
-  }
-
-  if (deadline <= available) {
+  // datetime-local values use the same Colombo wall-clock timezone.
+  if (pickupDeadline <= availableFrom) {
     return { deadlineBeforeAvailability: true };
   }
 
-  if (preparedAt) {
-    const prepared = new Date(preparedAt).getTime();
-
-    if (
-      !Number.isNaN(prepared) &&
-      prepared > deadline
-    ) {
-      return { preparedAfterDeadline: true };
-    }
+  if (preparedAt && preparedAt > pickupDeadline) {
+    return { preparedAfterDeadline: true };
   }
 
   return null;
@@ -179,6 +165,10 @@ export class CreateDonation {
     () => this.donation()?.status === 'draft',
   );
 
+  readonly isPublished = computed(
+    () => this.donation()?.status === 'available',
+  );
+
   readonly canPublish = computed(
     () =>
       this.isDraftSaved() &&
@@ -241,34 +231,31 @@ export class CreateDonation {
       !pickupDeadline ||
       (value.prepared_at && !preparedAt)
     ) {
-      this.errorMessage.set(
-        'Enter valid date and time values.',
-      );
+      this.errorMessage.set('Enter valid date and time values.');
       return;
     }
+
+    const payload: DonationPayload = {
+      status: 'draft',
+      title: value.title.trim(),
+      category: value.category.trim(),
+      description: value.description.trim() || null,
+      total_quantity: Number(value.total_quantity),
+      quantity_unit: value.quantity_unit.trim(),
+      allergen_info: value.allergen_info.trim() || null,
+      storage_instructions:
+        value.storage_instructions.trim() || null,
+      prepared_at: preparedAt,
+      available_from: availableFrom,
+      pickup_deadline: pickupDeadline,
+      pickup_address: value.pickup_address.trim(),
+      pickup_city: value.pickup_city.trim(),
+    };
 
     this.saving.set(true);
 
     this.api
-      .createDraft(
-        {
-          status: 'draft',
-          title: value.title.trim(),
-          category: value.category.trim(),
-          description: value.description.trim() || null,
-          total_quantity: Number(value.total_quantity),
-          quantity_unit: value.quantity_unit.trim(),
-          allergen_info: value.allergen_info.trim() || null,
-          storage_instructions:
-            value.storage_instructions.trim() || null,
-          prepared_at: preparedAt,
-          available_from: availableFrom,
-          pickup_deadline: pickupDeadline,
-          pickup_address: value.pickup_address.trim(),
-          pickup_city: value.pickup_city.trim(),
-        },
-        token,
-      )
+      .createDraft(payload, token)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.saving.set(false)),
@@ -277,8 +264,12 @@ export class CreateDonation {
         next: response => {
           this.donation.set(response.data);
 
+          // No update-draft API exists yet.
+          // Lock the form to prevent publishing stale data.
+          this.form.disable();
+
           this.successMessage.set(
-            'Donation saved as a draft. Review it, then publish when ready.',
+            'Donation saved as a draft. Review the details below, then publish when ready.',
           );
         },
 
@@ -316,8 +307,7 @@ export class CreateDonation {
     }
 
     if (
-      new Date(donation.pickup_deadline).getTime() <=
-      Date.now()
+      new Date(donation.pickup_deadline).getTime() <= Date.now()
     ) {
       this.errorMessage.set(
         'This donation has expired and cannot be published.',
@@ -362,16 +352,71 @@ export class CreateDonation {
       });
   }
 
+  /**
+   * Convert a datetime-local value interpreted as Asia/Colombo
+   * into a UTC ISO string, independently of the browser timezone.
+   */
   private toIso(value: string): string | null {
     if (!value) {
       return null;
     }
 
-    const date = new Date(value);
+    const match = value.match(
+      /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/,
+    );
 
-    return Number.isNaN(date.getTime())
-      ? null
-      : date.toISOString();
+    if (!match) {
+      return null;
+    }
+
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const hour = Number(match[4]);
+    const minute = Number(match[5]);
+    const second = Number(match[6] ?? 0);
+    const millisecond = Number(
+      (match[7] ?? '0').padEnd(3, '0'),
+    );
+
+    if (
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31 ||
+      hour > 23 ||
+      minute > 59 ||
+      second > 59
+    ) {
+      return null;
+    }
+
+    const wallClockAsUtc = new Date(
+      Date.UTC(
+        year,
+        month - 1,
+        day,
+        hour,
+        minute,
+        second,
+        millisecond,
+      ),
+    );
+
+    // Reject invalid calendar dates, such as February 30.
+    if (
+      wallClockAsUtc.getUTCFullYear() !== year ||
+      wallClockAsUtc.getUTCMonth() !== month - 1 ||
+      wallClockAsUtc.getUTCDate() !== day
+    ) {
+      return null;
+    }
+
+    const utcTimestamp =
+      wallClockAsUtc.getTime() -
+      COLOMBO_OFFSET_MINUTES * 60 * 1000;
+
+    return new Date(utcTimestamp).toISOString();
   }
 
   private getErrorMessage(

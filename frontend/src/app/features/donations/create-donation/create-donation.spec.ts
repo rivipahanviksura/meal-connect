@@ -1,6 +1,6 @@
 
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { DonationApi } from '../services/donation-api';
@@ -27,8 +27,8 @@ describe('CreateDonation', () => {
     allergen_info: null,
     storage_instructions: null,
     prepared_at: null,
-    available_from: '2026-12-03T10:00:00Z',
-    pickup_deadline: '2026-12-04T10:00:00Z',
+    available_from: '2026-12-03T04:30:00.000Z',
+    pickup_deadline: '2026-12-04T04:30:00.000Z',
     pickup_address: 'Main Street',
     pickup_city: 'Colombo',
     status: 'draft',
@@ -113,9 +113,19 @@ describe('CreateDonation', () => {
     component.saveDraft();
 
     expect(component.form.invalid).toBe(true);
-    expect(component.form.controls.title.hasError('whitespace')).toBe(true);
-    expect(component.form.controls.pickup_address.hasError('whitespace')).toBe(true);
-    expect(component.form.controls.pickup_city.hasError('whitespace')).toBe(true);
+
+    expect(
+      component.form.controls.title.hasError('whitespace'),
+    ).toBe(true);
+
+    expect(
+      component.form.controls.pickup_address.hasError('whitespace'),
+    ).toBe(true);
+
+    expect(
+      component.form.controls.pickup_city.hasError('whitespace'),
+    ).toBe(true);
+
     expect(api.createDraft).not.toHaveBeenCalled();
   });
 
@@ -131,11 +141,34 @@ describe('CreateDonation', () => {
 
     component.saveDraft();
 
-    expect(component.form.hasError('deadlineBeforeAvailability')).toBe(true);
+    expect(
+      component.form.hasError('deadlineBeforeAvailability'),
+    ).toBe(true);
+
     expect(api.createDraft).not.toHaveBeenCalled();
+
     expect(component.errorMessage()).toBe(
       'Pickup deadline must be after availability starts.',
     );
+  });
+
+  it('prevents saving when pickup deadline equals availability', () => {
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+
+    setValidForm(component);
+
+    component.form.controls.pickup_deadline.setValue(
+      '2026-12-03T10:00',
+    );
+
+    component.saveDraft();
+
+    expect(
+      component.form.hasError('deadlineBeforeAvailability'),
+    ).toBe(true);
+
+    expect(api.createDraft).not.toHaveBeenCalled();
   });
 
   it('prevents saving when prepared time is after pickup deadline', () => {
@@ -150,14 +183,59 @@ describe('CreateDonation', () => {
 
     component.saveDraft();
 
-    expect(component.form.hasError('preparedAfterDeadline')).toBe(true);
+    expect(
+      component.form.hasError('preparedAfterDeadline'),
+    ).toBe(true);
+
     expect(api.createDraft).not.toHaveBeenCalled();
+
     expect(component.errorMessage()).toBe(
       'Prepared time cannot be after the pickup deadline.',
     );
   });
 
-  it('saves a valid donation as a draft', () => {
+  it('converts Colombo date/time values into fixed UTC timestamps', () => {
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+
+    setValidForm(component);
+
+    component.form.controls.prepared_at.setValue(
+      '2026-12-03T09:15',
+    );
+
+    api.createDraft.mockReturnValue(
+      of({
+        data: draftDonation,
+      }),
+    );
+
+    component.saveDraft();
+
+    expect(api.createDraft).toHaveBeenCalledTimes(1);
+
+    const [payload] = api.createDraft.mock.calls[0] as [
+      DonationPayload,
+      string,
+    ];
+
+    // 10:00 Colombo = 04:30 UTC
+    expect(payload.available_from).toBe(
+      '2026-12-03T04:30:00.000Z',
+    );
+
+    // 10:00 Colombo = 04:30 UTC
+    expect(payload.pickup_deadline).toBe(
+      '2026-12-04T04:30:00.000Z',
+    );
+
+    // 09:15 Colombo = 03:45 UTC
+    expect(payload.prepared_at).toBe(
+      '2026-12-03T03:45:00.000Z',
+    );
+  });
+
+  it('saves a valid donation as a draft and disables the form', () => {
     const fixture = TestBed.createComponent(CreateDonation);
     const component = fixture.componentInstance;
 
@@ -179,6 +257,7 @@ describe('CreateDonation', () => {
     ];
 
     expect(token).toBe('test-access-token');
+
     expect(payload).toEqual({
       status: 'draft',
       title: 'Vegetable rice packets',
@@ -189,19 +268,47 @@ describe('CreateDonation', () => {
       allergen_info: null,
       storage_instructions: null,
       prepared_at: null,
-      available_from: new Date('2026-12-03T10:00').toISOString(),
-      pickup_deadline: new Date('2026-12-04T10:00').toISOString(),
+      available_from: '2026-12-03T04:30:00.000Z',
+      pickup_deadline: '2026-12-04T04:30:00.000Z',
       pickup_address: 'Main Street',
       pickup_city: 'Colombo',
     });
 
     expect(component.donation()).toEqual(draftDonation);
     expect(component.isDraftSaved()).toBe(true);
-    expect(component.successMessage()).toContain('saved as a draft');
+
+    expect(component.form.disabled).toBe(true);
+    expect(component.form.controls.title.disabled).toBe(true);
+
+    expect(component.successMessage()).toContain(
+      'saved as a draft',
+    );
+
     expect(component.saving()).toBe(false);
   });
 
-  it('publishes a saved draft successfully', () => {
+  it('handles draft save API failure', () => {
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+
+    setValidForm(component);
+
+    api.createDraft.mockReturnValue(
+      throwError(() => new Error('Server error')),
+    );
+
+    component.saveDraft();
+
+    expect(api.createDraft).toHaveBeenCalledTimes(1);
+    expect(component.donation()).toBe(null);
+    expect(component.isDraftSaved()).toBe(false);
+    expect(component.saving()).toBe(false);
+
+    // The form should remain editable after a failed save.
+    expect(component.form.enabled).toBe(true);
+  });
+
+  it('publishes a saved draft successfully and updates the status', () => {
     const fixture = TestBed.createComponent(CreateDonation);
     const component = fixture.componentInstance;
 
@@ -219,14 +326,41 @@ describe('CreateDonation', () => {
       42,
       'test-access-token',
     );
+
     expect(component.donation()?.status).toBe('available');
+    expect(component.isPublished()).toBe(true);
+
     expect(component.successMessage()).toBe(
       'Your donation is now published and available.',
     );
+
     expect(component.publishing()).toBe(false);
   });
 
-  it('shows a session expired error and does not publish when the session has expired', () => {
+  it('handles publish API failure without changing the draft status', () => {
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+
+    component.donation.set(draftDonation);
+
+    api.publish.mockReturnValue(
+      throwError(() => new Error('Server error')),
+    );
+
+    component.publish();
+
+    expect(api.publish).toHaveBeenCalledWith(
+      42,
+      'test-access-token',
+    );
+
+    expect(component.donation()?.status).toBe('draft');
+    expect(component.isDraftSaved()).toBe(true);
+    expect(component.isPublished()).toBe(false);
+    expect(component.publishing()).toBe(false);
+  });
+
+  it('shows a session expired error and does not publish', () => {
     const fixture = TestBed.createComponent(CreateDonation);
     const component = fixture.componentInstance;
 
@@ -237,9 +371,11 @@ describe('CreateDonation', () => {
     component.publish();
 
     expect(api.publish).not.toHaveBeenCalled();
+
     expect(component.errorMessage()).toBe(
       'Your session has expired. Please sign in again.',
     );
+
     expect(component.successMessage()).toBe(null);
     expect(component.publishing()).toBe(false);
     expect(component.donation()).toEqual(draftDonation);
@@ -257,6 +393,7 @@ describe('CreateDonation', () => {
     component.publish();
 
     expect(api.publish).not.toHaveBeenCalled();
+
     expect(component.errorMessage()).toBe(
       'This donation has expired and cannot be published.',
     );

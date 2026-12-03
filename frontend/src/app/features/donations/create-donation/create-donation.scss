@@ -1,3 +1,4 @@
+
 :host {
   display: block;
 }
@@ -30,6 +31,25 @@ h1 {
   max-width: 650px;
   color: #59665f;
   line-height: 1.6;
+}
+
+.donation-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.donation-fields:disabled {
+  opacity: 1;
+}
+
+.donation-fields:disabled input,
+.donation-fields:disabled select,
+.donation-fields:disabled textarea {
+  background: #f4f7f5;
+  color: #53635a;
+  cursor: not-allowed;
 }
 
 .form-section {
@@ -105,6 +125,7 @@ small {
   margin: 1rem 0;
   padding: .9rem 1rem;
   border-radius: 8px;
+  line-height: 1.5;
 }
 
 .error {
@@ -117,6 +138,31 @@ small {
   border: 1px solid #b8d9c3;
   background: #f1faf4;
   color: #245b38;
+}
+
+.status-notice {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  margin: 1rem 0;
+  padding: .9rem 1rem;
+  border-radius: 8px;
+}
+
+.status-notice span {
+  line-height: 1.45;
+}
+
+.draft-notice {
+  border: 1px solid #b8d9c3;
+  background: #f1faf4;
+  color: #245b38;
+}
+
+.published-notice {
+  border: 1px solid #a9c9e5;
+  background: #f1f7fc;
+  color: #214f73;
 }
 
 .actions {
@@ -144,7 +190,8 @@ button:disabled {
   opacity: .55;
 }
 
-.draft-status {
+.draft-status,
+.published-status {
   color: #53635a;
 }
 
