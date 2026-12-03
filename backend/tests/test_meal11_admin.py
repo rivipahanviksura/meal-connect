@@ -53,4 +53,3 @@ def test_ngo_role_blocked():
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
-

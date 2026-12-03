@@ -97,4 +97,3 @@ def test_cannot_submit_another_users_application(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_active_user, None)
         app.dependency_overrides.pop(get_db, None)
-
