@@ -2,10 +2,10 @@ export type DonationStatusValue =
   | 'draft'
   | 'available'
   | 'partially_allocated'
-  | 'allocated'
-  | 'completed'
-  | 'cancelled'
+  | 'fully_allocated'
+  | 'collected'
   | 'expired'
+  | 'cancelled'
   | string;
 
 export interface DonationDetailApiPayload {
@@ -56,12 +56,16 @@ export interface DonationDetail {
   updated_at: string;
 }
 
-function toNumber(value: number | string | undefined, fallback = 0): number {
+export function toNumber(value: number | string | undefined, fallback = 0): number {
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : fallback;
   }
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      return fallback;
+    }
+    const parsed = Number(trimmed);
     return Number.isFinite(parsed) ? parsed : fallback;
   }
   return fallback;
@@ -70,10 +74,11 @@ function toNumber(value: number | string | undefined, fallback = 0): number {
 export function mapDonationDetailFromApi(payload: DonationDetailApiPayload): DonationDetail {
   const totalQuantity = toNumber(payload.total_quantity, 0);
   const allocatedQuantity = toNumber(payload.allocated_quantity, 0);
+  const computedRemaining = Math.max(0, totalQuantity - allocatedQuantity);
   const remainingQuantity =
     payload.remaining_quantity !== undefined
-      ? toNumber(payload.remaining_quantity, Math.max(0, totalQuantity - allocatedQuantity))
-      : Math.max(0, totalQuantity - allocatedQuantity);
+      ? toNumber(payload.remaining_quantity, computedRemaining)
+      : computedRemaining;
 
   const normalizedAllergen =
     typeof payload.allergen_info === 'string' && payload.allergen_info.trim() !== ''

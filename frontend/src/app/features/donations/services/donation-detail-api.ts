@@ -7,6 +7,7 @@ import {
   DonationDetailResponse,
   mapDonationDetailFromApi,
 } from '../models/donation-detail.model';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
 
 export interface Dec02FieldError {
   field: string;
@@ -33,10 +34,17 @@ export interface ApiErrorState {
 @Injectable({ providedIn: 'root' })
 export class DonationDetailApi {
   private readonly http = inject(HttpClient);
+  private readonly sessionService = inject(NavigationSessionService);
   private readonly apiUrl = '/api/v1/donations';
 
   getDonationById(id: string): Observable<DonationDetail> {
-    const token = this.getAccessToken();
+    if (this.sessionService.expireSessionIfNeeded()) {
+      return throwError(() =>
+        this.buildUnauthorizedError('Your session has expired. Please sign in again.')
+      );
+    }
+
+    const token = this.sessionService.accessToken();
     const headers = token
       ? new HttpHeaders({ Authorization: `Bearer ${token}` })
       : new HttpHeaders();
@@ -49,13 +57,14 @@ export class DonationDetailApi {
       );
   }
 
-  private getAccessToken(): string | null {
-    return (
-      localStorage.getItem('access_token') ??
-      localStorage.getItem('accessToken') ??
-      sessionStorage.getItem('access_token') ??
-      null
-    );
+  private buildUnauthorizedError(message: string): ApiErrorState {
+    return {
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      title: 'Authentication Required',
+      message,
+      fields: [],
+    };
   }
 
   private handleError(error: HttpErrorResponse): Observable<never> {
@@ -74,15 +83,11 @@ export class DonationDetailApi {
     };
 
     if (error.status === 401) {
-      errorState = {
-        status: 401,
-        code: envelope?.code || 'AUTH_REQUIRED',
-        title: 'Authentication Required',
-        message:
-          envelope?.message ||
-          'Your session has expired. Please sign in again to view this listing.',
-        fields,
-      };
+      this.sessionService.clear();
+      errorState = this.buildUnauthorizedError(
+        envelope?.message ||
+        'Your session has expired. Please sign in again to view this listing.'
+      );
     } else if (error.status === 403) {
       errorState = {
         status: 403,

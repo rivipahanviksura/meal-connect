@@ -204,6 +204,18 @@ export const routes: Routes = [
         .then(m => m.Unauthorized),
   },
 
+  {
+    path: 'donations/:id',
+    title: 'Donation Details | Meal Connect',
+    canActivate: [
+      navigationAccessGuard(['business_staff', 'ngo_staff']),
+    ],
+    loadComponent: () =>
+      import('./features/donations/donation-detail/donation-detail')
+        .then(m => m.DonationDetailComponent),
+  },
+
+
 
   {
     path: '**',

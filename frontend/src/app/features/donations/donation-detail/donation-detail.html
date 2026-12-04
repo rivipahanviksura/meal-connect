@@ -1,6 +1,6 @@
 <div class="detail-container">
   <nav class="top-nav" aria-label="Donation detail navigation">
-    <a routerLink="/" class="back-link" aria-label="Back to donation listings">
+    <a [routerLink]="listingsRoute()" class="back-link" aria-label="Back to donation listings">
       ← Back to Listings
     </a>
   </nav>
@@ -20,7 +20,7 @@
         <button type="button" (click)="retryLoad()" class="btn-secondary">
           Retry
         </button>
-        <a routerLink="/" class="btn-primary">Back to Listings</a>
+        <a [routerLink]="listingsRoute()" class="btn-primary">Back to Listings</a>
       </div>
     </section>
   }
