@@ -38,6 +38,57 @@ describe('Register', () => {
     expect(component).toBeTruthy();
   });
 
+  it('counts restored documents and accepts them for mandatory-document validation', () => {
+    component.selectAccountType('business');
+    component.persistedDocuments.set([
+      { document_id: 11, document_type: 'registration_certificate', original_filename: 'registration.pdf', content_type: 'application/pdf', file_size_bytes: 1200 },
+      { document_id: 12, document_type: 'food_premises_certificate', original_filename: 'food-premises.pdf', content_type: 'application/pdf', file_size_bytes: 1300 },
+      { document_id: 13, document_type: 'trade_licence', original_filename: 'trade-licence.pdf', content_type: 'application/pdf', file_size_bytes: 1400 },
+    ]);
+
+    expect(component.documentCount()).toBe(3);
+    expect(component.hasRequiredDocuments()).toBe(true);
+    expect(component.isDocumentUploaded('registration_certificate')).toBe(true);
+    expect(component.isDocumentUploaded('food_premises_certificate')).toBe(true);
+    expect(component.isDocumentUploaded('trade_licence')).toBe(true);
+  });
+
+  it('does not queue a restored document for another upload', () => {
+    component.persistedDocuments.set([
+      { document_id: 41, document_type: 'registration_certificate', original_filename: 'already-uploaded.pdf', content_type: 'application/pdf', file_size_bytes: 1200 },
+    ]);
+    const restoredTypeDuplicate = new File(['replacement'], 'registration-copy.pdf', { type: 'application/pdf' });
+    const newDocument = new File(['new'], 'supporting.pdf', { type: 'application/pdf' });
+    component.selectedDocuments.set([
+      { type: 'registration_certificate', file: restoredTypeDuplicate },
+      { type: 'supporting_document', file: newDocument },
+    ]);
+
+    expect(component.documentsPendingUpload()).toEqual([
+      { type: 'supporting_document', file: newDocument },
+    ]);
+  });
+
+  it('does not require business-specific documents for an NGO with a restored registration certificate', () => {
+    component.selectAccountType('ngo');
+    component.persistedDocuments.set([
+      { document_id: 21, document_type: 'registration_certificate', original_filename: 'ngo-registration.pdf', content_type: 'application/pdf', file_size_bytes: 1500 },
+    ]);
+
+    expect(component.hasRequiredDocuments()).toBe(true);
+    expect(component.documentCount()).toBe(1);
+  });
+
+  it('blocks business review when any mandatory document is missing from both restored and selected files', () => {
+    component.selectAccountType('business');
+    component.persistedDocuments.set([
+      { document_id: 31, document_type: 'registration_certificate', original_filename: 'registration.pdf', content_type: 'application/pdf', file_size_bytes: 1500 },
+      { document_id: 32, document_type: 'food_premises_certificate', original_filename: 'food.pdf', content_type: 'application/pdf', file_size_bytes: 1500 },
+    ]);
+
+    expect(component.hasRequiredDocuments()).toBe(false);
+  });
+
   it('renders field-level validation messages for invalid business name and registration number', () => {
     component.selectAccountType('business');
     component.businessForm.patchValue({
@@ -53,13 +104,135 @@ describe('Register', () => {
 
     expect(
       page.querySelector('#businessName')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter a registered business name (up to 180 characters).');
+    ).toBe('Enter your registered business name.');
 
     expect(
       page.querySelector('#businessRegistrationNumber')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter a valid registration number (up to 100 characters).');
+    ).toBe('Enter a valid registration number.');
   });
+  it('renders persisted and newly selected documents on the review page', () => {
+    component.selectAccountType('business');
 
+    component.persistedDocuments.set([
+      {
+        document_id: 330,
+        document_type: 'registration_certificate',
+        original_filename: 'registration.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1200,
+      },
+      {
+        document_id: 331,
+        document_type: 'representative_authorization',
+        original_filename: 'authorization.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1300,
+      },
+      {
+        document_id: 332,
+        document_type: 'supporting_document',
+        original_filename: 'supporting.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1400,
+      },
+    ]);
+
+    component.selectedDocuments.set([
+      {
+        type: 'food_premises_certificate',
+        file: new File(['food'], 'food-premises.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+      {
+        type: 'trade_licence',
+        file: new File(['trade'], 'trade-licence.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+    ]);
+
+    component.currentStep.set(4);
+    fixture.detectChanges();
+
+    const items = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.review-documents li'
+      )
+    ) as HTMLElement[];
+
+    expect(items.length).toBe(5);
+
+    const text = items
+      .map(item => item.textContent)
+      .join(' ');
+
+    expect(text).toContain('registration.pdf');
+    expect(text).toContain('authorization.pdf');
+    expect(text).toContain('supporting.pdf');
+    expect(text).toContain('food-premises.pdf');
+    expect(text).toContain('trade-licence.pdf');
+  });
+  it('does not duplicate persisted document types in the review summary', () => {
+    component.persistedDocuments.set([
+      {
+        document_id: 330,
+        document_type: 'registration_certificate',
+        original_filename: 'original-registration.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1200,
+      },
+    ]);
+
+    component.selectedDocuments.set([
+      {
+        type: 'registration_certificate',
+        file: new File(['duplicate'], 'duplicate.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+    ]);
+
+    expect(component.reviewDocuments()).toEqual([
+      {
+        type: 'registration_certificate',
+        filename: 'original-registration.pdf',
+      },
+    ]);
+
+    expect(component.documentCount()).toBe(1);
+  });
+  it('includes persisted documents in the visible document counter', () => {
+    component.selectAccountType('business');
+
+    component.persistedDocuments.set([
+      {
+        document_id: 330,
+        document_type: 'registration_certificate',
+        original_filename: 'registration.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1200,
+      },
+    ]);
+
+    component.selectedDocuments.set([
+      {
+        type: 'food_premises_certificate',
+        file: new File(['food'], 'food-premises.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+    ]);
+
+    component.currentStep.set(3);
+    fixture.detectChanges();
+
+    const summary: HTMLElement =
+      fixture.nativeElement.querySelector('.document-summary');
+
+    expect(summary.textContent?.replace(/\s+/g, ' ').trim())
+      .toContain('2 of 5 documents added');
+  });
   it('renders field-level validation messages for invalid NGO name and registration number', () => {
     component.selectAccountType('ngo');
     component.ngoForm.patchValue({
@@ -75,11 +248,11 @@ describe('Register', () => {
 
     expect(
       page.querySelector('#ngoName')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter a registered NGO name (up to 180 characters).');
+    ).toBe('Enter your registered organization name.');
 
     expect(
       page.querySelector('#ngoRegistrationNumber')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
-    ).toBe('Enter an NGO registration number (up to 100 characters).');
+    ).toBe('Enter your NGO registration number.');
   });
 
   it('rejects missing and whitespace-only required account fields', () => {
@@ -421,8 +594,19 @@ describe('Register', () => {
       type: 'application/pdf',
     });
 
-    component.selectedDocuments.set([
+    const docs: SelectedVerificationDocument[] = [
       { type: 'registration_certificate', file: certificate },
+    ];
+
+    if (application.organization_type === 'business') {
+      const foodCert = new File(['test food cert'], 'food-premises.pdf', { type: 'application/pdf' });
+      const tradeLic = new File(['test trade licence'], 'trade-licence.pdf', { type: 'application/pdf' });
+      docs.push({ type: 'food_premises_certificate', file: foodCert });
+      docs.push({ type: 'trade_licence', file: tradeLic });
+    }
+
+    component.selectedDocuments.set([
+      ...docs,
       ...additionalDocuments,
     ]);
     component.setInformationDeclaration(true);
@@ -529,21 +713,34 @@ describe('Register', () => {
     page: HTMLElement,
     certificate: File,
   ): void {
-    const upload = http.expectOne({
-      method: 'POST',
-      url: '/api/v1/organization-applications/42/documents',
-    });
-    const uploadBody = upload.request.body as FormData;
-    expect(uploadBody.get('document_type')).toBe('registration_certificate');
-    expect(uploadBody.get('file')).toBe(certificate);
+    const isBusiness = component.selectedAccountType() === 'business';
+    const documentTypes = isBusiness
+      ? ['registration_certificate', 'food_premises_certificate', 'trade_licence']
+      : ['registration_certificate'];
 
     const submitEndpoint = {
       method: 'POST',
       url: '/api/v1/organization-applications/42/submit',
     };
-    http.expectNone(submitEndpoint);
 
-    upload.flush(null, { status: 201, statusText: 'Created' });
+    for (let i = 0; i < documentTypes.length; i++) {
+      const docType = documentTypes[i];
+      const upload = http.expectOne({
+        method: 'POST',
+        url: '/api/v1/organization-applications/42/documents',
+      });
+      const uploadBody = upload.request.body as FormData;
+      expect(uploadBody.get('document_type')).toBe(docType);
+      if (docType === 'registration_certificate') {
+        expect(uploadBody.get('file')).toBe(certificate);
+      }
+
+      if (i === documentTypes.length - 1) {
+        http.expectNone(submitEndpoint);
+      }
+
+      upload.flush(null, { status: 201, statusText: 'Created' });
+    }
 
     const submit = http.expectOne(submitEndpoint);
     expect(submit.request.headers.get('Authorization'))
