@@ -1,0 +1,427 @@
+
+<section class="profile-page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">Meal Connect</p>
+      <h1>Organization Profile</h1>
+      <p>View your organization details and verification status.</p>
+    </div>
+
+    <button
+      type="button"
+      (click)="loadProfile()"
+      [disabled]="loading() || isBusy()"
+    >
+      Refresh
+    </button>
+  </header>
+
+  @if (successMessage()) {
+    <div class="notice success" role="status">
+      {{ successMessage() }}
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="notice" role="status">
+      Loading your organization profile...
+    </div>
+  } @else if (errorMessage()) {
+    <div class="notice error" role="alert">
+      <p>{{ errorMessage() }}</p>
+
+      <button type="button" (click)="loadProfile()">
+        Try Again
+      </button>
+    </div>
+  } @else if (!application()) {
+    <div class="notice" role="status">
+      <h2>No organization application found</h2>
+      <p>You do not have an organization application yet.</p>
+    </div>
+  } @else {
+    <div class="profile-content">
+
+      <!-- Verification status -->
+
+      <div class="status-card">
+        <div>
+          <h2>Verification Status</h2>
+
+          <span
+            class="status-badge"
+            [class.draft]="application()?.status === 'draft'"
+            [class.pending]="isPending()"
+            [class.verified]="isVerified()"
+            [class.rejected]="canResubmit()"
+            [class.suspended]="isSuspended()"
+          >
+            {{ statusLabel() }}
+          </span>
+        </div>
+
+        @if (application()?.status === 'draft') {
+          <p>Your application is saved as a draft.</p>
+          <p>Complete the required information before submitting.</p>
+        }
+
+        @if (isPending()) {
+          <p>Your application is awaiting Admin verification.</p>
+          <p>Editing is unavailable during review.</p>
+        }
+
+        @if (isVerified()) {
+          <p>Your organization has been approved.</p>
+          <p>
+            Verified identity details cannot be changed without
+            re-verification.
+          </p>
+        }
+
+        @if (canResubmit()) {
+          <p>Your application requires corrections.</p>
+          <p>
+            Review the Admin feedback and upload corrected
+            verification documents before resubmitting.
+          </p>
+        }
+
+        @if (isSuspended()) {
+          <p>Your organization's verification has been suspended.</p>
+          <p>Contact the administrator for further assistance.</p>
+        }
+      </div>
+
+      <!-- Admin rejection feedback -->
+
+      @if (canResubmit()) {
+        <div class="feedback-card" role="status">
+          <h2>Admin Feedback</h2>
+
+          <p>
+            {{ application()?.review_note ||
+               'No correction instructions are currently available.' }}
+          </p>
+        </div>
+      }
+
+      <!-- Organization details -->
+
+      <div class="details-card">
+        <h2>Organization Details</h2>
+
+        <dl class="details-grid">
+          <div>
+            <dt>Organization Name</dt>
+            <dd>{{ application()?.name }}</dd>
+          </div>
+
+          <div>
+            <dt>Application ID</dt>
+            <dd>{{ application()?.application_id }}</dd>
+          </div>
+
+          <div>
+            <dt>Organization ID</dt>
+            <dd>{{ application()?.organization_id }}</dd>
+          </div>
+
+          @if (application()?.draft_details; as details) {
+            <div>
+              <dt>Organization Type</dt>
+              <dd>{{ details.organization_type }}</dd>
+            </div>
+
+            <div>
+              <dt>Registration Number</dt>
+              <dd>
+                {{ details.registration_number || 'Not provided' }}
+              </dd>
+            </div>
+
+            <div>
+              <dt>Contact Email</dt>
+              <dd>{{ details.contact_email }}</dd>
+            </div>
+
+            <div>
+              <dt>Contact Phone</dt>
+              <dd>{{ details.contact_phone || 'Not provided' }}</dd>
+            </div>
+
+            <div>
+              <dt>Address</dt>
+              <dd>{{ details.address_line }}, {{ details.city }}</dd>
+            </div>
+
+            <div>
+              <dt>District</dt>
+              <dd>{{ details.district || 'Not provided' }}</dd>
+            </div>
+
+            <div>
+              <dt>Representative</dt>
+              <dd>{{ details.representative_name }}</dd>
+            </div>
+
+            <div>
+              <dt>Representative Designation</dt>
+              <dd>
+                {{ details.representative_designation || 'Not provided' }}
+              </dd>
+            </div>
+
+            @if (details.organization_type === 'business') {
+              <div>
+                <dt>Business Type</dt>
+                <dd>{{ details.business_subtype || 'Not provided' }}</dd>
+              </div>
+
+              <div>
+                <dt>Pickup Location</dt>
+                <dd>{{ details.pickup_location || 'Not provided' }}</dd>
+              </div>
+            }
+
+            @if (details.organization_type === 'ngo') {
+              <div>
+                <dt>Registration Authority</dt>
+                <dd>
+                  {{ details.registration_authority || 'Not provided' }}
+                </dd>
+              </div>
+
+              <div>
+                <dt>Registration Date</dt>
+                <dd>{{ details.registration_date || 'Not provided' }}</dd>
+              </div>
+
+              <div>
+                <dt>Operating Area</dt>
+                <dd>
+                  {{ details.operational_details?.operating_area ||
+                     'Not provided' }}
+                </dd>
+              </div>
+
+              <div>
+                <dt>Distribution Area</dt>
+                <dd>
+                  {{ details.operational_details?.distribution_area ||
+                     'Not provided' }}
+                </dd>
+              </div>
+
+              <div>
+                <dt>Operational Capability</dt>
+                <dd>
+                  {{ details.operational_details?.operational_capability ||
+                     'Not provided' }}
+                </dd>
+              </div>
+            }
+          }
+        </dl>
+
+        @if (!application()?.draft_details) {
+          <p class="muted">
+            Additional profile details are not included in the current
+            application status response.
+          </p>
+        }
+      </div>
+
+      <!-- Document and submission feedback -->
+
+      @if (documentError()) {
+        <div class="notice error" role="alert">
+          {{ documentError() }}
+        </div>
+      }
+
+      @if (documentSuccess()) {
+        <div class="notice success" role="status">
+          {{ documentSuccess() }}
+        </div>
+      }
+
+      <!-- Verification document management -->
+
+      <div class="details-card document-card">
+        <h2>Verification Documents</h2>
+
+        <p class="muted">
+          Existing document details and individual document review
+          statuses are not available in the current application
+          status response.
+        </p>
+
+        @if (canEdit()) {
+
+          @if (canSubmitDraft()) {
+            <p>
+              Upload the required verification documents before
+              submitting your application.
+            </p>
+          }
+
+          @if (canResubmit()) {
+            <p>
+              Select the document type that requires correction
+              according to the Admin feedback.
+            </p>
+          }
+
+          <div class="document-form">
+
+            <div class="form-group">
+              <label for="verification-document-type">
+                Document Type
+              </label>
+
+              <select
+                id="verification-document-type"
+                [value]="selectedDocumentType()"
+                (change)="onDocumentTypeChange($event)"
+                [disabled]="loading() || isBusy()"
+              >
+                @for (documentType of documentTypes;
+                      track documentType.value) {
+                  <option [value]="documentType.value">
+                    {{ documentType.label }}
+                  </option>
+                }
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="verification-document-file">
+                Select Verification Document
+              </label>
+
+              <input
+                id="verification-document-file"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                aria-describedby="document-file-help"
+                (change)="onFileSelected($event)"
+                [disabled]="loading() || isBusy()"
+              />
+
+              <p id="document-file-help" class="muted">
+                Accepted formats: PDF, JPEG and PNG.
+                Maximum file size: 5 MiB.
+              </p>
+            </div>
+
+            @if (selectedFile(); as file) {
+              <div class="selected-file" role="status">
+                <strong>Selected file:</strong>
+                {{ file.name }}
+              </div>
+            }
+
+            <div class="form-actions">
+              <button
+                type="button"
+                (click)="uploadSelectedDocument()"
+                [disabled]="loading() || isBusy() || !selectedFile()"
+              >
+                @if (uploading()) {
+                  Uploading...
+                } @else if (canResubmit()) {
+                  Upload Corrected Document
+                } @else {
+                  Upload Document
+                }
+              </button>
+            </div>
+
+            @if (uploading()) {
+              <p class="muted" role="status">
+                Uploading your verification document. Please wait.
+              </p>
+            }
+
+          </div>
+
+        } @else {
+          <p class="muted">
+            Document uploads are unavailable for your current
+            verification status.
+          </p>
+        }
+      </div>
+
+      <!-- Application submission and resubmission -->
+
+      @if (canEdit()) {
+        <div class="details-card submission-card">
+          <h2>Application Updates</h2>
+
+          <p class="muted">
+            Your current application status allows permitted corrections.
+            Organization detail editing controls will be available
+            once the backend edit contract is confirmed.
+          </p>
+
+          @if (canSubmitDraft()) {
+            <p>
+              Make sure all required verification documents have
+              been uploaded before submitting your application.
+            </p>
+
+            <div class="form-actions">
+              <button
+                type="button"
+                (click)="submitDraft()"
+                [disabled]="loading() || isBusy() || !!selectedFile()"
+              >
+                @if (submitting()) {
+                  Submitting...
+                } @else {
+                  Submit Application
+                }
+              </button>
+            </div>
+          }
+
+          @if (canResubmit()) {
+            <p>
+              Complete the requested document corrections before
+              resubmitting your application for Admin verification.
+            </p>
+
+            <div class="form-actions">
+              <button
+                type="button"
+                (click)="resubmitRejected()"
+                [disabled]="loading() || isBusy() || !!selectedFile()"
+              >
+                @if (submitting()) {
+                  Resubmitting...
+                } @else {
+                  Resubmit Application
+                }
+              </button>
+            </div>
+          }
+
+          @if (selectedFile()) {
+            <p class="muted" role="status">
+              Upload the selected document before submitting
+              your application.
+            </p>
+          }
+
+          @if (submitting()) {
+            <p class="muted" role="status">
+              Processing your application. Please wait.
+            </p>
+          }
+        </div>
+      }
+
+    </div>
+  }
+</section>

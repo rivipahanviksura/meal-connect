@@ -47,6 +47,26 @@ export class Login {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly permissions = inject(ActionPermissionsService);
 
+  readonly canViewProfile = computed(() =>
+    this.navigationSession.isAuthenticated() &&
+    this.navigationSession.accessToken() !== null &&
+    this.permissions.canViewOwnApplication()
+  );
+
+  viewOrganizationProfile(): void {
+    if (
+      this.navigationSession.expireSessionIfNeeded() ||
+      !this.canViewProfile() ||
+      this.isSubmitting() ||
+      this.isResubmitting() ||
+      this.isUploadingCorrection()
+    ) {
+      return;
+    }
+
+    void this.router.navigateByUrl('/organization/profile');
+  }
+
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
   readonly loginMessage = signal<string | null>(null);
