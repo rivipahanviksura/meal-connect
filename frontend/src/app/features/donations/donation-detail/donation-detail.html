@@ -1,0 +1,89 @@
+<div class="detail-container">
+  <nav class="top-nav" aria-label="Donation detail navigation">
+    <a [routerLink]="listingsRoute()" class="back-link" aria-label="Back to donation listings">
+      ← Back to Listings
+    </a>
+  </nav>
+
+  @if (loading()) {
+    <div class="state-box" role="status" aria-live="polite">
+      Loading donation details...
+    </div>
+  }
+
+  @if (error(); as err) {
+    <section class="error-card" role="alert" aria-live="assertive">
+      <span class="badge-error">HTTP {{ err.status }}</span>
+      <h2>{{ err.title }}</h2>
+      <p>{{ err.message }}</p>
+      <div class="actions">
+        <button type="button" (click)="retryLoad()" class="btn-secondary">
+          Retry
+        </button>
+        <a [routerLink]="listingsRoute()" class="btn-primary">Back to Listings</a>
+      </div>
+    </section>
+  }
+
+  @if (donation(); as item) {
+    <article class="detail-card">
+      <header class="detail-header">
+        <div>
+          <span class="status-pill" [attr.data-status]="item.status">
+            {{ item.status }}
+          </span>
+          <h1>{{ item.title }}</h1>
+          <p class="category-label">Category: <strong>{{ item.category }}</strong></p>
+        </div>
+        <div class="deadline-box">
+          <span class="meta-label">Pickup Deadline</span>
+          <strong>{{ item.pickup_deadline | date:'medium' }}</strong>
+        </div>
+      </header>
+
+      @if (isUnavailableOrExpired()) {
+        <div class="notice-banner" role="status">
+          This donation is currently <strong>{{ item.status }}</strong> or has no remaining quantity available for pickup.
+        </div>
+      }
+
+      @if (item.description) {
+        <section class="info-section" aria-labelledby="desc-heading">
+          <h2 id="desc-heading">Description</h2>
+          <p>{{ item.description }}</p>
+        </section>
+      }
+
+      <section class="info-grid" aria-label="Quantity and pickup details">
+        <div class="info-box">
+          <h2>Quantity</h2>
+          <p><strong>Remaining:</strong> {{ item.remaining_quantity }} {{ item.quantity_unit }}</p>
+          <p><strong>Total Listed:</strong> {{ item.total_quantity }} {{ item.quantity_unit }}</p>
+          <p><strong>Allocated:</strong> {{ item.allocated_quantity }} {{ item.quantity_unit }}</p>
+        </div>
+
+        <div class="info-box">
+          <h2>Pickup &amp; Schedule</h2>
+          <p><strong>Address:</strong> {{ item.pickup_address }}, {{ item.pickup_city }}</p>
+          <p><strong>Available From:</strong> {{ item.available_from | date:'medium' }}</p>
+          <p><strong>Pickup Deadline:</strong> {{ item.pickup_deadline | date:'medium' }}</p>
+          @if (item.prepared_at) {
+            <p><strong>Prepared At:</strong> {{ item.prepared_at | date:'medium' }}</p>
+          }
+        </div>
+      </section>
+
+      <section class="info-section" aria-labelledby="safety-heading">
+        <h2 id="safety-heading">Storage &amp; Allergen Information</h2>
+        <p>
+          <strong>Storage Instructions:</strong>
+          {{ item.storage_instructions ?? 'No storage instructions provided' }}
+        </p>
+        <p>
+          <strong>Allergen Information:</strong>
+          {{ item.allergen_info ?? 'Allergen information not provided' }}
+        </p>
+      </section>
+    </article>
+  }
+</div>

@@ -1,9 +1,8 @@
 
 import { Routes } from '@angular/router';
+import { navigationAccessGuard } from './core/guards/navigation-access.guard';
 
-import {
-  navigationAccessGuard,
-} from './core/guards/navigation-access.guard';
+
 
 const unavailableFeature = () =>
   import('./shared/feature-unavailable/feature-unavailable')
@@ -205,7 +204,19 @@ export const routes: Routes = [
         .then(m => m.Unauthorized),
   },
 
-  // Fallback
+  {
+    path: 'donations/:id',
+    title: 'Donation Details | Meal Connect',
+    canActivate: [
+      navigationAccessGuard(['business_staff', 'ngo_staff']),
+    ],
+    loadComponent: () =>
+      import('./features/donations/donation-detail/donation-detail')
+        .then(m => m.DonationDetailComponent),
+  },
+
+
+
   {
     path: '**',
     redirectTo: '',
