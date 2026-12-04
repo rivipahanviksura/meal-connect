@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.db.models.organization import (
@@ -96,7 +97,7 @@ def current_documents(
             OrganizationDocument.document_type,
             OrganizationDocument.document_id.desc(),
         )
-        .distinct(OrganizationDocument.document_type)
+        .ext(distinct_on(OrganizationDocument.document_type))
     )
 
     return {
