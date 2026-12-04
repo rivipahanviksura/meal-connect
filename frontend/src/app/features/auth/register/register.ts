@@ -338,6 +338,30 @@ export class Register {
   readonly selectedDocuments =
     signal<SelectedVerificationDocument[]>([]);
   readonly persistedDocuments = signal<SavedApplicationDocument[]>([]);
+  readonly reviewDocuments = computed(() => {
+    const documents = new Map<
+      VerificationDocumentType,
+      { type: VerificationDocumentType; filename: string }
+    >();
+
+    for (const document of this.persistedDocuments()) {
+      documents.set(document.document_type, {
+        type: document.document_type,
+        filename: document.original_filename,
+      });
+    }
+
+    for (const document of this.selectedDocuments()) {
+      if (!documents.has(document.type)) {
+        documents.set(document.type, {
+          type: document.type,
+          filename: document.file.name,
+        });
+      }
+    }
+
+    return Array.from(documents.values());
+  });
 
   readonly documentCount = computed(() =>
     this.persistedDocuments().length + this.selectedDocuments().filter(

@@ -110,7 +110,129 @@ describe('Register', () => {
       page.querySelector('#businessRegistrationNumber')?.parentElement?.querySelector('[role="alert"]')?.textContent?.trim(),
     ).toBe('Enter a valid registration number.');
   });
+  it('renders persisted and newly selected documents on the review page', () => {
+    component.selectAccountType('business');
 
+    component.persistedDocuments.set([
+      {
+        document_id: 330,
+        document_type: 'registration_certificate',
+        original_filename: 'registration.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1200,
+      },
+      {
+        document_id: 331,
+        document_type: 'representative_authorization',
+        original_filename: 'authorization.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1300,
+      },
+      {
+        document_id: 332,
+        document_type: 'supporting_document',
+        original_filename: 'supporting.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1400,
+      },
+    ]);
+
+    component.selectedDocuments.set([
+      {
+        type: 'food_premises_certificate',
+        file: new File(['food'], 'food-premises.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+      {
+        type: 'trade_licence',
+        file: new File(['trade'], 'trade-licence.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+    ]);
+
+    component.currentStep.set(4);
+    fixture.detectChanges();
+
+    const items = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.review-documents li'
+      )
+    ) as HTMLElement[];
+
+    expect(items.length).toBe(5);
+
+    const text = items
+      .map(item => item.textContent)
+      .join(' ');
+
+    expect(text).toContain('registration.pdf');
+    expect(text).toContain('authorization.pdf');
+    expect(text).toContain('supporting.pdf');
+    expect(text).toContain('food-premises.pdf');
+    expect(text).toContain('trade-licence.pdf');
+  });
+  it('does not duplicate persisted document types in the review summary', () => {
+    component.persistedDocuments.set([
+      {
+        document_id: 330,
+        document_type: 'registration_certificate',
+        original_filename: 'original-registration.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1200,
+      },
+    ]);
+
+    component.selectedDocuments.set([
+      {
+        type: 'registration_certificate',
+        file: new File(['duplicate'], 'duplicate.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+    ]);
+
+    expect(component.reviewDocuments()).toEqual([
+      {
+        type: 'registration_certificate',
+        filename: 'original-registration.pdf',
+      },
+    ]);
+
+    expect(component.documentCount()).toBe(1);
+  });
+  it('includes persisted documents in the visible document counter', () => {
+    component.selectAccountType('business');
+
+    component.persistedDocuments.set([
+      {
+        document_id: 330,
+        document_type: 'registration_certificate',
+        original_filename: 'registration.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 1200,
+      },
+    ]);
+
+    component.selectedDocuments.set([
+      {
+        type: 'food_premises_certificate',
+        file: new File(['food'], 'food-premises.pdf', {
+          type: 'application/pdf',
+        }),
+      },
+    ]);
+
+    component.currentStep.set(3);
+    fixture.detectChanges();
+
+    const summary: HTMLElement =
+      fixture.nativeElement.querySelector('.document-summary');
+
+    expect(summary.textContent?.replace(/\s+/g, ' ').trim())
+      .toContain('2 of 5 documents added');
+  });
   it('renders field-level validation messages for invalid NGO name and registration number', () => {
     component.selectAccountType('ngo');
     component.ngoForm.patchValue({

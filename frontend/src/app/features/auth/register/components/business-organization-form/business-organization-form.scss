@@ -26,3 +26,33 @@
   gap: 1rem;
   margin-top: 1.5rem;
 }
+.primary-action,
+.secondary-action {
+  padding: 0.875rem 1.75rem;
+  border-radius: 0.65rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary-action {
+  border: 1px solid #166534;
+  background: #166534;
+  color: white;
+
+  &:disabled {
+    border-color: #94a3b8;
+    background: #94a3b8;
+    cursor: not-allowed;
+  }
+}
+
+.secondary-action {
+  border: 1px solid #94a3b8;
+  background: white;
+  color: #0f172a;
+
+  &:hover {
+    background: #f1f5f9;
+  }
+}

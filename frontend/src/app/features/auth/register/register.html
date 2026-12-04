@@ -374,7 +374,7 @@
                     <span>{{ document.original_filename }}</span>
                     <span> — {{ document.document_type }}</span>
                     <span> — {{ (document.file_size_bytes / 1024 / 1024).toFixed(2) }} MiB</span>
-                    <strong>Uploaded</strong>
+                    <strong> — Uploaded</strong>
                   </li>
                 }
               </ul>
@@ -573,9 +573,9 @@
 
             <p>
               @if (selectedAccountType() === 'business') {
-                Select additional business evidence,
-                  such as a food premises certificate
-                  or trade license, when applicable.
+                Upload any additional business verification
+                  evidence requested by the administrator,
+                  if applicable.
               } @else {
                 Select additional NGO registration
                   or operational evidence, when requested.
@@ -624,8 +624,8 @@
           <!-- Selection Summary -->
           <div class="document-summary" role="status">
             <strong>
-              {{ selectedDocuments().length }}
-              of {{ maxDocumentCount }} documents selected
+              {{ documentCount() }}
+              of {{ maxDocumentCount }} documents added
             </strong>
           </div>
 
@@ -915,7 +915,7 @@
             <h3>3. Verification Documents</h3>
 
             <ul class="review-documents">
-              @for (document of selectedDocuments(); track document.type) {
+              @for (document of reviewDocuments(); track document.type) {
                 <li>
                   <strong>
                     @switch (document.type) {
@@ -937,7 +937,7 @@
                     }
                   </strong>
 
-                  <span>{{ document.file.name }}</span>
+                  <span>{{ document.filename }}</span>
                 </li>
               }
             </ul>
