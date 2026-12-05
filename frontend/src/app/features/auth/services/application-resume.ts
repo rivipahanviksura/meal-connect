@@ -1,8 +1,24 @@
 import { Injectable, signal } from '@angular/core';
 
+export type SavedDocumentType =
+  | 'registration_certificate'
+  | 'representative_authorization'
+  | 'supporting_document'
+  | 'food_premises_certificate'
+  | 'trade_licence';
+
+export interface SavedApplicationDocument {
+  document_id: number;
+  document_type: SavedDocumentType;
+  original_filename: string;
+  content_type: string;
+  file_size_bytes: number;
+}
+
 export interface SavedDraft {
   application_id: number;
   status: 'draft';
+  documents?: SavedApplicationDocument[];
   draft_details: {
     organization_type: 'business' | 'ngo';
     business_subtype?: 'restaurant' | 'bakery';

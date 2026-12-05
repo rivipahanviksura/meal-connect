@@ -353,3 +353,98 @@ def test_edit_api_response_keeps_data_wrapper():
         app.dependency_overrides.pop(
             get_db, None
         )
+
+@pytest.mark.parametrize(
+    ("allocated", "pending_request_id", "pickup_id"),
+    [
+        pytest.param("0", 23, None, id="pending-request"),
+        pytest.param("0", None, 9, id="pickup"),
+        pytest.param("10", None, None, id="allocated-quantity"),
+    ],
+)
+def test_public_cancel_rejects_donations_with_dependencies(
+    monkeypatch, allocated, pending_request_id, pickup_id
+):
+    item = donation(status=DonationStatus.available, allocated=allocated)
+    user = SimpleNamespace(
+        user_id=5,
+        role=UserRole.business_staff,
+        account_status=AccountStatus.active,
+    )
+    organization = SimpleNamespace(
+        organization_id=item.organization_id,
+        type=OrganizationType.restaurant,
+        verification_status=VerificationStatus.approved,
+    )
+    membership = SimpleNamespace(
+        membership_role=MembershipRole.staff,
+        member_status=MemberStatus.active,
+    )
+    db = MagicMock()
+    db.execute.return_value.all.return_value = [(membership, organization)]
+    db.scalar.side_effect = [item, pending_request_id, pickup_id]
+
+    def override_db():
+        yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/v1/donations/{item.donation_id}/cancel",
+            json={"reason": "Unavailable for pickup"},
+        )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
+    assert item.status == DonationStatus.available
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("owned", "expected_status", "expected_code"),
+    [
+        pytest.param(True, 409, "QUANTITY_CONFLICT", id="allocated-quantity"),
+        pytest.param(False, 404, "NOT_FOUND", id="no-owned-donation"),
+    ],
+)
+def test_public_patch_rejects_invalid_donation_quantity_changes(
+    monkeypatch, owned, expected_status, expected_code
+):
+    item = donation(status=DonationStatus.available, allocated="10")
+    user = SimpleNamespace(
+        user_id=5,
+        role=UserRole.business_staff,
+        account_status=AccountStatus.active,
+    )
+    organization = SimpleNamespace(
+        organization_id=item.organization_id if owned else 999,
+        type=OrganizationType.restaurant,
+        verification_status=VerificationStatus.approved,
+    )
+    membership = SimpleNamespace(
+        membership_role=MembershipRole.staff,
+        member_status=MemberStatus.active,
+    )
+    db = MagicMock()
+    db.execute.return_value.all.return_value = [(membership, organization)]
+    db.scalar.return_value = item if owned else None
+
+    def override_db():
+        yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+
+    with TestClient(app) as client:
+        response = client.patch(
+            f"/api/v1/donations/{item.donation_id}",
+            json={"total_quantity": 60},
+        )
+
+    assert response.status_code == expected_status, response.text
+    assert response.json()["error"]["code"] == expected_code
+    assert item.total_quantity == Decimal("50")
+    db.commit.assert_not_called()

@@ -1,3 +1,4 @@
+
 from datetime import date
 from typing import Annotated, Literal
 
@@ -7,51 +8,98 @@ from app.schemas.common import DatabaseText
 
 
 class ApplicationDetails(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
 
     name: DatabaseText = Field(min_length=1, max_length=180)
-    registration_number: DatabaseText | None = Field(default=None, min_length=1, max_length=100)
+    registration_number: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+    )
     contact_email: Annotated[EmailStr, Field(max_length=255)]
-    contact_phone: DatabaseText | None = Field(default=None, min_length=1, max_length=25)
+    contact_phone: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=25,
+    )
     address_line: DatabaseText = Field(min_length=1, max_length=255)
     city: DatabaseText = Field(min_length=1, max_length=120)
-    district: DatabaseText | None = Field(default=None, min_length=1, max_length=120)
+    district: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+    )
     representative_name: DatabaseText = Field(min_length=1, max_length=180)
-    representative_designation: DatabaseText | None = Field(default=None, min_length=1, max_length=100)
+    representative_designation: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+    )
 
 
 class BusinessApplication(ApplicationDetails):
     organization_type: Literal["business"]
     business_subtype: Literal["restaurant", "bakery"]
-    pickup_location: DatabaseText | None = Field(default=None, min_length=1, max_length=255)
+    pickup_location: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+    )
 
 
 class NgoOperationalDetails(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
 
-    operating_area: DatabaseText | None = Field(default=None, min_length=1, max_length=255)
-    distribution_area: DatabaseText | None = Field(default=None, min_length=1, max_length=255)
-    operational_capability: DatabaseText | None = Field(default=None, min_length=1, max_length=255)
+    operating_area: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+    )
+    distribution_area: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+    )
+    operational_capability: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+    )
 
 
 class NgoApplication(ApplicationDetails):
     organization_type: Literal["ngo"]
-    registration_authority: DatabaseText | None = Field(default=None, min_length=1, max_length=180)
+    registration_authority: DatabaseText | None = Field(
+        default=None,
+        min_length=1,
+        max_length=180,
+    )
     registration_date: date | None = None
     operational_details: NgoOperationalDetails | None = None
 
     @field_validator("registration_date")
     @classmethod
-    def validate_registration_date(cls, value: date | None) -> date | None:
+    def validate_registration_date(
+        cls,
+        value: date | None,
+    ) -> date | None:
         if value is not None and value > date.today():
-            raise ValueError("Registration date cannot be in the future")
+            raise ValueError(
+                "Registration date cannot be in the future"
+            )
         return value
 
 
 ApplicationRequest = Annotated[
-    BusinessApplication | NgoApplication, Field(discriminator="organization_type")
+    BusinessApplication | NgoApplication,
+    Field(discriminator="organization_type"),
 ]
-
 
 class ApplicationSubmissionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -67,13 +115,39 @@ class ApplicationDraftResponse(BaseModel):
     data: ApplicationDraft
 
 
+# MEAL-13: Supported organization verification documents.
+DocumentType = Literal[
+    "registration_certificate",
+    "representative_authorization",
+    "supporting_document",
+    "food_premises_certificate",
+    "trade_licence",
+]
+
+
+class ApplicationDocumentMetadata(BaseModel):
+    document_id: int
+    document_type: DocumentType
+    original_filename: str
+    content_type: str
+    file_size_bytes: int
+
+
 class ApplicationSummary(BaseModel):
     application_id: int
     organization_id: int
     name: str
-    status: Literal["draft", "pending_verification", "verified", "rejected", "suspended"]
+    status: Literal[
+        "draft",
+        "pending_verification",
+        "verified",
+        "rejected",
+        "suspended",
+    ]
     review_note: str | None = None
     draft_details: ApplicationRequest | None = None
+    documents: list[ApplicationDocumentMetadata] = Field(default_factory=list)
+
 
 class ApplicationPagination(BaseModel):
     page: Literal[1] = 1
@@ -85,9 +159,6 @@ class ApplicationPagination(BaseModel):
 class ApplicationListResponse(BaseModel):
     data: list[ApplicationSummary]
     pagination: ApplicationPagination
-
-
-DocumentType = Literal["registration_certificate", "representative_authorization", "supporting_document"]
 
 
 class ApplicationDocument(BaseModel):

@@ -21,7 +21,11 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import { concatMap, finalize, from, last, map, of, startWith, tap } from 'rxjs';
-import { ApplicationResume } from '../services/application-resume';
+import { ApplicationResume, type SavedApplicationDocument } from '../services/application-resume';
+import { BusinessOrganizationForm } from './components/business-organization-form/business-organization-form';
+import { NgoOrganizationForm } from './components/ngo-organization-form/ngo-organization-form';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+import { ActionPermissionsService } from '../../../core/services/action-permissions';
 
 
 export type AccountType = 'business' | 'ngo';
@@ -29,7 +33,9 @@ export type AccountType = 'business' | 'ngo';
 export type VerificationDocumentType =
   | 'registration_certificate'
   | 'representative_authorization'
-  | 'supporting_document';
+  | 'supporting_document'
+  | 'food_premises_certificate'
+  | 'trade_licence';
 
 export interface SelectedVerificationDocument {
   type: VerificationDocumentType;
@@ -52,6 +58,38 @@ function passwordsMatch(
     : { passwordMismatch: true };
 }
 
+function trimmedNameLength(
+  control: AbstractControl
+): ValidationErrors | null {
+  const value = typeof control.value === 'string'
+    ? control.value.trim()
+    : '';
+
+  if (!value) {
+    return null;
+  }
+
+  if (value.length < 2) {
+    return {
+      minlength: {
+        requiredLength: 2,
+        actualLength: value.length,
+      },
+    };
+  }
+
+  if (value.length > 100) {
+    return {
+      maxlength: {
+        requiredLength: 100,
+        actualLength: value.length,
+      },
+    };
+  }
+
+  return null;
+}
+
 function registrationDateValidator(
   control: AbstractControl
 ): ValidationErrors | null {
@@ -61,18 +99,32 @@ function registrationDateValidator(
     return null;
   }
 
-  const date = new Date(`${value}T00:00:00`);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return { invalidDate: true };
+  }
 
-  if (Number.isNaN(date.getTime())) {
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
     return { invalidDate: true };
   }
 
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const todayValue = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
 
-  return date > today
-    ? { futureDate: true }
-    : null;
+  return value > todayValue ? { futureDate: true } : null;
 }
 
 const requiredText = (maxLength = 255) =>
@@ -85,16 +137,20 @@ const requiredText = (maxLength = 255) =>
     ]
   });
 
-const optionalText = () =>
+const optionalPhone = () =>
   new FormControl('', {
     nonNullable: true,
-    validators: [Validators.maxLength(255)]
+    validators: [
+      Validators.maxLength(25),
+      // Accept common international formats; require 7–15 digits when supplied.
+      Validators.pattern(/^(?=(?:\D*\d){7,15}\D*$)\+?[0-9\s().-]{7,25}$/),
+    ]
   });
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, BusinessOrganizationForm, NgoOrganizationForm],
   templateUrl: './register.html',
   styleUrl: './register.scss'
 })
@@ -118,8 +174,8 @@ export class Register {
         nonNullable: true,
         validators: [
           Validators.required,
-          Validators.minLength(2),
-          Validators.maxLength(100)
+          Validators.pattern(/\S/),
+          trimmedNameLength
         ]
       }),
 
@@ -127,8 +183,8 @@ export class Register {
         nonNullable: true,
         validators: [
           Validators.required,
-          Validators.minLength(2),
-          Validators.maxLength(100)
+          Validators.pattern(/\S/),
+          trimmedNameLength
         ]
       }),
 
@@ -144,7 +200,8 @@ export class Register {
         nonNullable: true,
         validators: [
           Validators.required,
-          Validators.minLength(8)
+          Validators.minLength(8),
+          Validators.maxLength(128)
         ]
       }),
 
@@ -153,14 +210,14 @@ export class Register {
         validators: [Validators.required]
       }),
 
-      phone: optionalText()
+      phone: optionalPhone()
     },
     { validators: passwordsMatch }
   );
 
   readonly businessForm = new FormGroup({
-    businessName: requiredText(),
-    registrationNumber: requiredText(),
+    businessName: requiredText(180),
+    registrationNumber: requiredText(100),
 
     businessType: new FormControl('', {
       nonNullable: true,
@@ -168,7 +225,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     pickupLocation: requiredText(),
 
     contactEmail: new FormControl('', {
@@ -179,13 +236,13 @@ export class Register {
       ]
     }),
 
-    contactPhone: requiredText(),
+    contactPhone: optionalPhone(),
     representativeDesignation: requiredText(100)
   });
 
   readonly ngoForm = new FormGroup({
-    ngoName: requiredText(),
-    registrationNumber: requiredText(),
+    ngoName: requiredText(180),
+    registrationNumber: requiredText(100),
     registrationAuthority: requiredText(180),
 
     registrationDate: new FormControl('', {
@@ -197,7 +254,7 @@ export class Register {
     }),
 
     registeredAddress: requiredText(),
-    city: requiredText(),
+    city: requiredText(120),
     operatingArea: requiredText(),
 
     contactEmail: new FormControl('', {
@@ -208,7 +265,7 @@ export class Register {
       ]
     }),
 
-    contactPhone: requiredText(),
+    contactPhone: optionalPhone(),
     representativeDesignation: requiredText(100),
     distributionArea: requiredText(),
     operationalCapability: requiredText()
@@ -276,10 +333,43 @@ export class Register {
 // Provisional limits from the API contract.
 // Confirm with the backend team before final integration.
   readonly maxDocumentSize = 5 * 1024 * 1024;
-  readonly maxDocumentCount = 3;
+  readonly maxDocumentCount = 5;
 
   readonly selectedDocuments =
     signal<SelectedVerificationDocument[]>([]);
+  readonly persistedDocuments = signal<SavedApplicationDocument[]>([]);
+  readonly reviewDocuments = computed(() => {
+    const documents = new Map<
+      VerificationDocumentType,
+      { type: VerificationDocumentType; filename: string }
+    >();
+
+    for (const document of this.persistedDocuments()) {
+      documents.set(document.document_type, {
+        type: document.document_type,
+        filename: document.original_filename,
+      });
+    }
+
+    for (const document of this.selectedDocuments()) {
+      if (!documents.has(document.type)) {
+        documents.set(document.type, {
+          type: document.type,
+          filename: document.file.name,
+        });
+      }
+    }
+
+    return Array.from(documents.values());
+  });
+
+  readonly documentCount = computed(() =>
+    this.persistedDocuments().length + this.selectedDocuments().filter(
+      selected => !this.persistedDocuments().some(
+        persisted => persisted.document_type === selected.type,
+      ),
+    ).length,
+  );
 
   readonly documentError = signal<string | null>(null);
 
@@ -339,9 +429,9 @@ export class Register {
     const existingDocuments = this.selectedDocuments()
       .filter(document => document.type !== documentType);
 
-    if (existingDocuments.length >= this.maxDocumentCount) {
+    if (this.persistedDocuments().length + existingDocuments.length >= this.maxDocumentCount) {
       this.documentError.set(
-        'You can select a maximum of 3 documents.'
+        `You can select a maximum of ${this.maxDocumentCount} documents.`
       );
       input.value = '';
       return;
@@ -372,9 +462,22 @@ export class Register {
   }
 
   hasRequiredDocuments(): boolean {
-    return this.selectedDocuments().some(
-      document => document.type === 'registration_certificate'
-    );
+    const hasDocument = (type: VerificationDocumentType) =>
+      this.persistedDocuments().some(document => document.document_type === type) ||
+      this.selectedDocuments().some(document => document.type === type);
+    const hasRegistration = hasDocument('registration_certificate');
+
+    if (!hasRegistration) {
+      return false;
+    }
+
+    if (this.selectedAccountType() === 'business') {
+      const hasFoodPremises = hasDocument('food_premises_certificate');
+      const hasTradeLicence = hasDocument('trade_licence');
+      return hasFoodPremises && hasTradeLicence;
+    }
+
+    return true;
   }
 
   continueToReview(): void {
@@ -382,7 +485,9 @@ export class Register {
 
     if (!this.hasRequiredDocuments()) {
       this.documentError.set(
-        'Please select your organization registration certificate before continuing.'
+        this.selectedAccountType() === 'business'
+          ? 'Please select your registration certificate, food premises certificate, and trade licence before continuing.'
+          : 'Please select your organization registration certificate before continuing.'
       );
       return;
     }
@@ -574,6 +679,13 @@ export class Register {
     }
   }
   private readonly registrationApi = inject(RegistrationApi);
+  private readonly navigationSession = inject(
+    NavigationSessionService
+  );
+
+  private readonly permissions = inject(
+    ActionPermissionsService
+  );
   private readonly destroyRef = inject(DestroyRef);
 
   readonly isRegisteringAccount = signal(false);
@@ -613,9 +725,23 @@ export class Register {
   private readonly uploadedDocuments = new Set<SelectedVerificationDocument>();
 
   isDocumentUploaded(documentType: VerificationDocumentType): boolean {
-    return this.selectedDocuments().some(
-      (document) =>
-        document.type === documentType && this.uploadedDocuments.has(document),
+    return this.persistedDocuments().some(
+      document => document.document_type === documentType,
+    ) || this.selectedDocuments().some(
+      document => document.type === documentType && this.uploadedDocuments.has(document),
+    );
+  }
+
+  persistedDocument(documentType: VerificationDocumentType): SavedApplicationDocument | undefined {
+    return this.persistedDocuments().find(document => document.document_type === documentType);
+  }
+
+  documentsPendingUpload(): SelectedVerificationDocument[] {
+    const persistedTypes = new Set(
+      this.persistedDocuments().map(document => document.document_type),
+    );
+    return this.selectedDocuments().filter(
+      document => !persistedTypes.has(document.type) && !this.uploadedDocuments.has(document),
     );
   }
 
@@ -630,7 +756,12 @@ export class Register {
     ) {
       return;
     }
-
+    if (!this.canProceedWithApplication()) {
+      this.applicationSubmitError.set(
+        'Your current session does not allow this action. Please log in again.'
+      );
+      return;
+    }
     const resume = this.resumedApplication;
     const account = resume ? null : this.buildAccountRegistrationRequest();
     const application = this.selectedAccountType() === 'business'
@@ -665,37 +796,126 @@ export class Register {
 
     accessToken$.pipe(
       concatMap((token) => {
+        if (
+          resume &&
+          (
+            !this.canProceedWithApplication() ||
+            this.navigationSession.accessToken() !== token
+          )
+        ) {
+          throw new Error('Application session is no longer valid.');
+        }
+
         const draftId = this.draftApplicationId();
 
         const applicationId$ = draftId !== null
           ? of(draftId)
-          : this.registrationApi.createApplication(application!, token).pipe(
-            concatMap(({ data: draft }) => {
-              this.draftApplicationId.set(draft.application_id);
-              return of(draft.application_id);
-            }),
-          );
+          : this.registrationApi
+            .createApplication(application!, token)
+            .pipe(
+              concatMap(({ data: draft }) => {
+                if (
+                  resume &&
+                  (
+                    !this.navigationSession.isAuthenticated() ||
+                    this.navigationSession.accessToken() !== token
+                  )
+                ) {
+                  throw new Error(
+                    'Application session is no longer valid.'
+                  );
+                }
+
+                if (
+                  !Number.isSafeInteger(draft.application_id) ||
+                  draft.application_id <= 0
+                ) {
+                  throw new Error(
+                    'Invalid application ID received.'
+                  );
+                }
+
+                this.draftApplicationId.set(
+                  draft.application_id
+                );
+
+                // Public registration does not use the navigation session.
+                if (!resume) {
+                  return of(draft.application_id);
+                }
+
+                // Synchronize the authenticated account with its new draft.
+                return this.navigationSession
+                  .refreshAccountContext()
+                  .pipe(
+                    map(refreshed => {
+                      if (
+                        !refreshed ||
+                        this.navigationSession.accessToken() !== token ||
+                        !this.canProceedWithApplication()
+                      ) {
+                        throw new Error(
+                          'Unable to confirm application permissions.'
+                        );
+                      }
+
+                      return draft.application_id;
+                    })
+                  );
+              })
+            );
+
 
         return applicationId$.pipe(
           concatMap((applicationId) => {
-            const remainingDocuments = this.selectedDocuments().filter(
-              (document) => !this.uploadedDocuments.has(document),
-            );
+            const remainingDocuments = this.documentsPendingUpload();
 
             return from(remainingDocuments).pipe(
-              concatMap((document) =>
-                this.registrationApi.uploadVerificationDocument(
+
+              concatMap((document) => {
+                if (resume && !this.canProceedWithApplication()) {
+                  throw new Error('Application session is no longer valid.');
+                }
+
+                return this.registrationApi.uploadVerificationDocument(
                   applicationId,
                   token,
                   document.type,
                   document.file,
-                ).pipe(tap(() => this.uploadedDocuments.add(document))),
-              ),
+                ).pipe(
+
+                  tap(() => {
+                    if (
+                      resume &&
+                      (
+                        this.navigationSession.accessToken() !== token ||
+                        !this.canProceedWithApplication()
+                      )
+                    ) {
+                      throw new Error(
+                        'Application session is no longer valid.'
+                      );
+                    }
+
+                    this.uploadedDocuments.add(document);
+                  })
+
+                );
+              }),
               startWith(null),
               last(),
-              concatMap(() =>
-                this.registrationApi.submitApplication(applicationId, token),
-              ),
+
+              concatMap(() => {
+                if (resume && !this.canProceedWithApplication()) {
+                  throw new Error('Application session is no longer valid.');
+                }
+
+                return this.registrationApi.submitApplication(
+                  applicationId,
+                  token
+                );
+              }),
+
             );
           }),
         );
@@ -704,6 +924,18 @@ export class Register {
       finalize(() => this.isSubmittingApplication.set(false)),
     ).subscribe({
       next: (response) => {
+
+        if (
+          resume &&
+          (
+            !this.navigationSession.isAuthenticated() ||
+            this.navigationSession.accessToken() !==
+            resume.accessToken
+          )
+        ) {
+          return;
+        }
+
         if (response?.data?.status !== 'pending_verification') {
           this.applicationSubmitError.set(
             'We could not confirm submission. Check your application status.',
@@ -715,18 +947,51 @@ export class Register {
         this.accountForm.controls.password.reset();
         this.accountForm.controls.confirmPassword.reset();
         this.selectedDocuments.set([]);
+        this.persistedDocuments.set([]);
         this.uploadedDocuments.clear();
+
+        if (
+          resume &&
+          this.navigationSession.accessToken() === resume.accessToken
+        ) {
+          this.navigationSession
+            .refreshAccountContext()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe();
+        }
+
       },
       error: (response: unknown) => {
+
+        if (
+          resume &&
+          this.navigationSession.accessToken() !==
+          resume.accessToken
+        ) {
+          return;
+        }
+
         if (!this.accountCreated()) {
           this.handleAccountRegistrationError(response);
           return;
         }
 
-        if (resume && response instanceof HttpErrorResponse && response.status === 401) {
-          this.applicationSubmitError.set('Your session has expired. Log in again to continue your application.');
+
+        if (
+          resume &&
+          response instanceof HttpErrorResponse &&
+          response.status === 401
+        ) {
+          this.navigationSession.clear();
+          this.applicationResume.context.set(null);
+
+          this.applicationSubmitError.set(
+            'Your session has expired. Log in again to continue your application.'
+          );
+
           return;
         }
+
 
         const message = response instanceof HttpErrorResponse
           ? response.error?.error?.message
@@ -743,6 +1008,41 @@ export class Register {
   private readonly applicationResume = inject(ApplicationResume);
   readonly resumedApplication = this.applicationResume.context();
 
+  private canProceedWithApplication(): boolean {
+    const resume = this.resumedApplication;
+
+    // Preserve the public registration workflow.
+
+    if (!resume) {
+      const status = this.navigationSession.session().status;
+
+      return (
+        (status === 'anonymous' || status === 'error') &&
+        this.navigationSession.accessToken() === null
+      );
+    }
+
+
+    // Validate the current authenticated session.
+    if (
+      !this.navigationSession.isAuthenticated() ||
+      this.navigationSession.accessToken() !== resume.accessToken
+    ) {
+      return false;
+    }
+
+    // Once an application exists, draft permissions are required.
+    if (this.draftApplicationId() !== null) {
+      return this.permissions.canSubmitApplication();
+    }
+
+    // Existing account without an application.
+    return (
+      resume.draft === null &&
+      this.permissions.canStartNewApplication()
+    );
+  }
+
   constructor() {
     const resume = this.resumedApplication;
 
@@ -757,6 +1057,7 @@ export class Register {
       } else {
         this.selectedAccountType.set(resume.draft.draft_details.organization_type);
         this.draftApplicationId.set(resume.draft.application_id);
+        this.persistedDocuments.set(resume.draft.documents ?? []);
         this.currentStep.set(3);
       }
     }

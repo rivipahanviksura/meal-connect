@@ -12,6 +12,12 @@ AccountName = Annotated[
     AfterValidator(reject_null_character),
 ]
 
+from app.db.models.organization import (
+    MemberStatus,
+    MembershipRole,
+    OrganizationType,
+    VerificationStatus,
+)
 
 class UserCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -66,3 +72,32 @@ class LoginResponse(BaseModel):
         user: LoginUserSummary
 
     data: Data
+
+class AccountContextData(BaseModel):
+    user_id: int
+    role: Literal["admin", "business_staff", "ngo_staff"]
+    account_status: AccountStatus
+    is_active: bool
+
+    organization_id: int | None = None
+    organization_type: OrganizationType | None = None
+
+    membership_status: MemberStatus | None = None
+    membership_role: MembershipRole | None = None
+    membership_active: bool = False
+
+    verification_status: VerificationStatus | None = None
+
+    application_status: Literal[
+        "draft",
+        "pending_verification",
+        "verified",
+        "rejected",
+        "suspended",
+    ] | None = None
+
+    can_access_organization_features: bool = False
+
+
+class AccountContextResponse(BaseModel):
+    data: AccountContextData
