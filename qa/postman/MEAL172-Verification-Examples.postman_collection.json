@@ -1,0 +1,578 @@
+{
+  "info": {
+    "_postman_id": "e2d0d688-4675-40a6-a1db-c889ccbc4a81",
+    "name": "MEAL-172 \u2014 3 Manual verification examples (state dependent)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "EXAMPLES ONLY: select requests individually according to state, upload required local files, review every required document. Do not run-all. Core collection creates the account/application variables. Admin credentials must be entered locally."
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const base = pm.environment.get('base_url');",
+          "if (!/^http:\\/\\/(localhost|127\\.0\\.0\\.1):[0-9]+$/.test(base || '')) {",
+          "  throw new Error('Set base_url to the local TEST backend, without a trailing slash.');",
+          "}",
+          "if (pm.environment.get('allow_test_writes') !== 'true') {",
+          "  throw new Error('Confirm backend uses meal_connect_test, then set allow_test_writes=true.');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Admin login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/login",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('admin_email')) throw new Error('Missing admin_email; run the preceding setup request.');",
+              "if (!pm.environment.get('admin_password')) throw new Error('Missing admin_password; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "if(pm.response.code===200){pm.test('Admin role',()=>pm.expect(pm.response.json().data.user.role).to.eql('admin'));pm.environment.set('admin_token',pm.response.json().data.access_token);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Pending admin queue",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/organization-applications?status=pending&page=1&page_size=20",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('admin_token')) throw new Error('Missing admin_token; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Upload registration evidence",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/organization-applications/{{business_application_id}}/documents",
+        "description": "Select a local synthetic PDF/PNG/JPEG in Body > form-data > file. Never upload real certificate data to a QA run.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "document_type",
+              "value": "registration_certificate",
+              "type": "text"
+            },
+            {
+              "key": "file",
+              "type": "file",
+              "src": null
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('business_token')) throw new Error('Missing business_token; run the preceding setup request.');",
+              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "if(pm.response.code===201)pm.environment.set('document_id',pm.response.json().data.document_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Submit business application",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/organization-applications/{{business_application_id}}/submit",
+        "description": "Requires registration_certificate, food_premises_certificate AND trade_licence already uploaded; duplicate request 03 and change document_type for the other two. This is not a one-click run-all workflow.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{business_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('business_token')) throw new Error('Missing business_token; run the preceding setup request.');",
+              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Admin review detail",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/organization-applications/{{business_application_id}}",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('admin_token')) throw new Error('Missing admin_token; run the preceding setup request.');",
+              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Admin review one submitted document",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/organization-applications/{{business_application_id}}/documents/{{document_id}}/review",
+        "description": "Review each required submitted document ID separately.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"approved\",\n  \"review_note\": \"QA synthetic document reviewed\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('admin_token')) throw new Error('Missing admin_token; run the preceding setup request.');",
+              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');",
+              "if (!pm.environment.get('document_id')) throw new Error('Missing document_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Admin reject application",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/organization-applications/{{business_application_id}}/reject",
+        "description": "Execute only on a pending submitted QA application; makes it rejected.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"QA corrected evidence is required for resubmission\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('admin_token')) throw new Error('Missing admin_token; run the preceding setup request.');",
+              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Resubmit corrected application",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/organization-applications/{{business_application_id}}/resubmit",
+        "description": "Only after rejection AND a corrected evidence upload. Unchanged evidence is rejected.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{business_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('business_token')) throw new Error('Missing business_token; run the preceding setup request.');",
+              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Admin approve application",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/organization-applications/{{business_application_id}}/decision",
+        "description": "Only a pending submitted application with all required documents reviewed approved. Do not run on the rejected state from 07.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"approved\",\n  \"review_note\": \"QA synthetic organization approval\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('admin_token')) throw new Error('Missing admin_token; run the preceding setup request.');",
+              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
