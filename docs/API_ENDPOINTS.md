@@ -215,6 +215,14 @@ The registration wizard collects the applicable business or NGO fields above. Th
 | `POST` | `/donations/{donation_id}/publish` | Owning approved business | `{}` | `200`; validate completeness; set `available` |
 | `POST` | `/donations/{donation_id}/cancel` | Owning business | `reason?` | `200`; only if existing allocations/pickups permit safe cancellation |
 
+
+**Donation edit and cancellation implementation.** The public
+`PATCH /api/v1/donations/{donation_id}` and
+`POST /api/v1/donations/{donation_id}/cancel` endpoints are registered by
+`app.api.donations` and use `app.services.donation_lifecycle`. The earlier
+`app.api.donation_edit_cancel` router is unregistered. Use the public endpoint
+regression tests when verifying current API behavior.
+
 Create donation target body:
 
 ```json
