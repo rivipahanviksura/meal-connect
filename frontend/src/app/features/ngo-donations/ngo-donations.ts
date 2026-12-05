@@ -57,9 +57,14 @@ export class NgoDonations {
         this.state.set({ kind: 'loaded', result });
       },
       error: (error: unknown) => {
-        if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
+        if (error instanceof HttpErrorResponse && error.status === 401) {
           this.session.clear();
-          this.state.set({ kind: error.status === 401 ? 'sign-in' : 'forbidden' });
+          this.state.set({ kind: 'sign-in' });
+          return;
+        }
+
+        if (error instanceof HttpErrorResponse && error.status === 403) {
+          this.state.set({ kind: 'forbidden' });
           return;
         }
 

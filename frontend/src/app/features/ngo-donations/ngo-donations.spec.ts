@@ -113,16 +113,36 @@ describe('NGO donation browsing', () => {
     expect(render().querySelector('article')).toBeNull();
   });
 
-  it.each([
-    [401, 'Please sign in again'],
-    [403, 'approved NGO with an active membership'],
-  ] as const)('clears session and hides cards when the API returns %s', (status, reason) => {
-    http.expectOne(endpoint + '1').flush(null, { status, statusText: 'Access denied' });
-    expect(render().querySelector('[role="alert"]')?.textContent).toContain(reason);
-    expect(render().querySelector('a')?.getAttribute('href')).toBe('/login');
-    expect(render().querySelector('article')).toBeNull();
+  it('clears the session and prompts sign-in on 401', () => {
+    http.expectOne(endpoint + '1').flush(null, {
+      status: 401,
+      statusText: 'Unauthorized',
+    });
+
+    const page = render();
+    expect(page.querySelector('[role="alert"]')?.textContent)
+      .toContain('Please sign in again');
+    expect(page.querySelector('a')?.getAttribute('href')).toBe('/login');
+    expect(page.querySelector('article')).toBeNull();
     expect(session.accessToken()).toBeNull();
     expect(session.account()).toBeNull();
+  });
+
+  it('keeps the session and hides donations on 403', () => {
+    const token = session.accessToken();
+    const account = session.account();
+    http.expectOne(endpoint + '1').flush(null, {
+      status: 403,
+      statusText: 'Forbidden',
+    });
+
+    const page = render();
+    expect(page.querySelector('[role="alert"]')?.textContent)
+      .toContain('approved NGO with an active membership');
+    expect(page.querySelector('a[href="/login"]')).toBeNull();
+    expect(page.querySelector('article')).toBeNull();
+    expect(session.accessToken()).toBe(token);
+    expect(session.account()).toEqual(account);
   });
 
   it('cancels an outstanding request when leaving the page', () => {
