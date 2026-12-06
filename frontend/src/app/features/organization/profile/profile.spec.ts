@@ -1,4 +1,3 @@
-
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
@@ -1251,5 +1250,149 @@ describe('MEAL-86 Organization Profile', () => {
     expect(profileApiMock.getMyProfile)
       .toHaveBeenCalledTimes(1);
   });
+
+
+  // Review regression: refresh account permissions before profile data.
+  it('refreshes permissions and shows correction actions after admin rejection', () => {
+    setApplicationStatus('pending_verification');
+    permissionsMock.canUploadApplicationDocuments.set(false);
+    permissionsMock.canSubmitApplication.set(false);
+    permissionsMock.canResubmitApplication.set(false);
+    render();
+
+    expect(component.isPending()).toBe(true);
+    expect(component.canEdit()).toBe(false);
+    expect(pageText()).not.toContain('Admin Feedback');
+
+    const refresh = new Subject<boolean>();
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+    setApplicationStatus('rejected');
+
+    const element = fixture.nativeElement as HTMLElement;
+    const button = element.querySelector('.page-header button') as HTMLButtonElement;
+    button.click();
+    fixture.detectChanges();
+
+    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(1);
+    expect(component.loading()).toBe(true);
+    expect(button.disabled).toBe(true);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
+
+    // Simulate the account context API updating shared permissions.
+    permissionsMock.canUploadApplicationDocuments.set(true);
+    permissionsMock.canResubmitApplication.set(true);
+    refresh.next(true);
+    refresh.complete();
+    fixture.detectChanges();
+
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(2);
+    expect(component.loading()).toBe(false);
+    expect(component.statusLabel()).toBe('Rejected / Changes Required');
+    expect(component.canEdit()).toBe(true);
+    expect(component.canResubmit()).toBe(true);
+    expect(component.canSubmitDraft()).toBe(false);
+    expect(pageText()).toContain('Admin Feedback');
+    expect(pageText()).toContain('Please upload a clearer document.');
+    expect(pageText()).toContain('Upload Corrected Document');
+    expect(pageText()).toContain('Resubmit Application');
+  });
+
+  it('fails closed when manual account context refresh fails', () => {
+    render();
+    selectFile(makeValidFile());
+    sessionMock.refreshAccountContext.mockReturnValue(of(false));
+
+    component.refreshProfile();
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(false);
+    expect(component.application()).toBeNull();
+    expect(component.selectedFile()).toBeNull();
+    expect(component.canEdit()).toBe(false);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
+    expect(pageText()).toContain('Unable to refresh your account permissions');
+  });
+
+  it('ignores manual refresh results from a previous login session', () => {
+    render();
+    const refresh = new Subject<boolean>();
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+
+    component.refreshProfile();
+    token.set('new-session-token');
+    refresh.next(false);
+    refresh.complete();
+    fixture.detectChanges();
+
+    expect(token()).toBe('new-session-token');
+    expect(sessionMock.clear).not.toHaveBeenCalled();
+    expect(sessionMock.setError).not.toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+    expect(component.loading()).toBe(false);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes account context when Try Again is clicked', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      throwError(() => makeApiError(500, 'INTERNAL_ERROR', 'Load failed.'))
+    );
+    render();
+    setApplicationStatus('draft');
+
+    const element = fixture.nativeElement as HTMLElement;
+    const retry = element.querySelector('.notice.error button') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    retry.click();
+    fixture.detectChanges();
+
+    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(1);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(2);
+    expect(component.errorMessage()).toBeNull();
+    expect(component.application()?.status).toBe('draft');
+  });
+
+  // Review regression: never reuse a selected file under another document type.
+  it.each(['draft', 'rejected'] as ApplicationStatus[])(
+    'requires a new file after changing document type for %s', status => {
+      setApplicationStatus(status);
+      render();
+
+      const original = makeValidFile();
+      selectFile(original);
+      const element = fixture.nativeElement as HTMLElement;
+      const button = element.querySelector(
+        '.document-form .form-actions button'
+      ) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+
+      const select = element.querySelector(
+        '#verification-document-type'
+      ) as HTMLSelectElement;
+      select.value = 'trade_licence';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      expect(component.selectedDocumentType()).toBe('trade_licence');
+      expect(component.selectedFile()).toBeNull();
+      expect(pageText()).not.toContain(original.name);
+      expect(button.disabled).toBe(true);
+      button.click();
+      component.uploadSelectedDocument();
+      expect(profileApiMock.uploadDocument).not.toHaveBeenCalled();
+
+      const replacement = new File(['%PDF-1.4 licence'], 'licence.pdf', {
+        type: 'application/pdf'
+      });
+      selectFile(replacement);
+      expect(button.disabled).toBe(false);
+      button.click();
+      fixture.detectChanges();
+
+      expect(profileApiMock.uploadDocument).toHaveBeenCalledTimes(1);
+      expect(profileApiMock.uploadDocument).toHaveBeenCalledWith(
+        1, 'test-token', 'trade_licence', replacement
+      );
+    }
+  );
 
 });

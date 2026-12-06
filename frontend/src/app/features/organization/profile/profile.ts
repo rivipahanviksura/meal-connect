@@ -1,4 +1,3 @@
-
 import {
   Component,
   effect,
@@ -153,6 +152,49 @@ export class Profile implements OnInit {
     this.loadProfile();
   }
 
+  // Refresh permissions before reloading the application status.
+  refreshProfile(): void {
+    if (this.loading() || this.isBusy()) {
+      return;
+    }
+
+    const accessToken = this.profileSession.accessToken();
+
+    if (!accessToken || !this.isCurrentSession(accessToken)) {
+      this.loadProfile();
+      return;
+    }
+
+    this.loading.set(true);
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    this.selectedFile.set(null);
+
+    this.profileSession.refreshAccountContext()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(refreshed => {
+        this.loading.set(false);
+
+        // Do not apply a refresh result to a different login session.
+        const currentToken = this.profileSession.accessToken();
+        if (currentToken && currentToken !== accessToken) {
+          return;
+        }
+
+        if (!refreshed || !this.isCurrentSession(accessToken)) {
+          this.application.set(null);
+          this.selectedFile.set(null);
+
+          this.errorMessage.set(
+            'Unable to refresh your account permissions. Please sign in again.'
+          );
+          return;
+        }
+
+        this.loadProfile();
+      });
+  }
+
   // Load the authenticated applicant's profile
   loadProfile(): void {
     if (this.loading() || this.isBusy()) {
@@ -250,8 +292,12 @@ export class Profile implements OnInit {
       item => item.value === select.value
     );
 
-    if (documentType) {
+    if (
+      documentType &&
+      documentType.value !== this.selectedDocumentType()
+    ) {
       this.selectedDocumentType.set(documentType.value);
+      this.selectedFile.set(null);
       this.documentError.set('');
       this.documentSuccess.set('');
     }

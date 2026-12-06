@@ -1,4 +1,3 @@
-
 <section class="profile-page">
   <header class="page-header">
     <div>
@@ -9,7 +8,7 @@
 
     <button
       type="button"
-      (click)="loadProfile()"
+      (click)="refreshProfile()"
       [disabled]="loading() || isBusy()"
     >
       Refresh
@@ -30,7 +29,7 @@
     <div class="notice error" role="alert">
       <p>{{ errorMessage() }}</p>
 
-      <button type="button" (click)="loadProfile()">
+      <button type="button" (click)="refreshProfile()">
         Try Again
       </button>
     </div>
