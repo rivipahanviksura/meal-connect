@@ -21,7 +21,9 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import { concatMap, finalize, from, last, map, of, startWith, tap } from 'rxjs';
-import { ApplicationResume } from '../services/application-resume';
+import { ApplicationResume, type SavedApplicationDocument } from '../services/application-resume';
+import { BusinessOrganizationForm } from './components/business-organization-form/business-organization-form';
+import { NgoOrganizationForm } from './components/ngo-organization-form/ngo-organization-form';
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { ActionPermissionsService } from '../../../core/services/action-permissions';
 
@@ -31,7 +33,9 @@ export type AccountType = 'business' | 'ngo';
 export type VerificationDocumentType =
   | 'registration_certificate'
   | 'representative_authorization'
-  | 'supporting_document';
+  | 'supporting_document'
+  | 'food_premises_certificate'
+  | 'trade_licence';
 
 export interface SelectedVerificationDocument {
   type: VerificationDocumentType;
@@ -146,7 +150,7 @@ const optionalPhone = () =>
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, BusinessOrganizationForm, NgoOrganizationForm],
   templateUrl: './register.html',
   styleUrl: './register.scss'
 })
@@ -329,10 +333,43 @@ export class Register {
 // Provisional limits from the API contract.
 // Confirm with the backend team before final integration.
   readonly maxDocumentSize = 5 * 1024 * 1024;
-  readonly maxDocumentCount = 3;
+  readonly maxDocumentCount = 5;
 
   readonly selectedDocuments =
     signal<SelectedVerificationDocument[]>([]);
+  readonly persistedDocuments = signal<SavedApplicationDocument[]>([]);
+  readonly reviewDocuments = computed(() => {
+    const documents = new Map<
+      VerificationDocumentType,
+      { type: VerificationDocumentType; filename: string }
+    >();
+
+    for (const document of this.persistedDocuments()) {
+      documents.set(document.document_type, {
+        type: document.document_type,
+        filename: document.original_filename,
+      });
+    }
+
+    for (const document of this.selectedDocuments()) {
+      if (!documents.has(document.type)) {
+        documents.set(document.type, {
+          type: document.type,
+          filename: document.file.name,
+        });
+      }
+    }
+
+    return Array.from(documents.values());
+  });
+
+  readonly documentCount = computed(() =>
+    this.persistedDocuments().length + this.selectedDocuments().filter(
+      selected => !this.persistedDocuments().some(
+        persisted => persisted.document_type === selected.type,
+      ),
+    ).length,
+  );
 
   readonly documentError = signal<string | null>(null);
 
@@ -392,9 +429,9 @@ export class Register {
     const existingDocuments = this.selectedDocuments()
       .filter(document => document.type !== documentType);
 
-    if (existingDocuments.length >= this.maxDocumentCount) {
+    if (this.persistedDocuments().length + existingDocuments.length >= this.maxDocumentCount) {
       this.documentError.set(
-        'You can select a maximum of 3 documents.'
+        `You can select a maximum of ${this.maxDocumentCount} documents.`
       );
       input.value = '';
       return;
@@ -425,9 +462,22 @@ export class Register {
   }
 
   hasRequiredDocuments(): boolean {
-    return this.selectedDocuments().some(
-      document => document.type === 'registration_certificate'
-    );
+    const hasDocument = (type: VerificationDocumentType) =>
+      this.persistedDocuments().some(document => document.document_type === type) ||
+      this.selectedDocuments().some(document => document.type === type);
+    const hasRegistration = hasDocument('registration_certificate');
+
+    if (!hasRegistration) {
+      return false;
+    }
+
+    if (this.selectedAccountType() === 'business') {
+      const hasFoodPremises = hasDocument('food_premises_certificate');
+      const hasTradeLicence = hasDocument('trade_licence');
+      return hasFoodPremises && hasTradeLicence;
+    }
+
+    return true;
   }
 
   continueToReview(): void {
@@ -435,7 +485,9 @@ export class Register {
 
     if (!this.hasRequiredDocuments()) {
       this.documentError.set(
-        'Please select your organization registration certificate before continuing.'
+        this.selectedAccountType() === 'business'
+          ? 'Please select your registration certificate, food premises certificate, and trade licence before continuing.'
+          : 'Please select your organization registration certificate before continuing.'
       );
       return;
     }
@@ -673,9 +725,23 @@ export class Register {
   private readonly uploadedDocuments = new Set<SelectedVerificationDocument>();
 
   isDocumentUploaded(documentType: VerificationDocumentType): boolean {
-    return this.selectedDocuments().some(
-      (document) =>
-        document.type === documentType && this.uploadedDocuments.has(document),
+    return this.persistedDocuments().some(
+      document => document.document_type === documentType,
+    ) || this.selectedDocuments().some(
+      document => document.type === documentType && this.uploadedDocuments.has(document),
+    );
+  }
+
+  persistedDocument(documentType: VerificationDocumentType): SavedApplicationDocument | undefined {
+    return this.persistedDocuments().find(document => document.document_type === documentType);
+  }
+
+  documentsPendingUpload(): SelectedVerificationDocument[] {
+    const persistedTypes = new Set(
+      this.persistedDocuments().map(document => document.document_type),
+    );
+    return this.selectedDocuments().filter(
+      document => !persistedTypes.has(document.type) && !this.uploadedDocuments.has(document),
     );
   }
 
@@ -802,9 +868,7 @@ export class Register {
 
         return applicationId$.pipe(
           concatMap((applicationId) => {
-            const remainingDocuments = this.selectedDocuments().filter(
-              (document) => !this.uploadedDocuments.has(document),
-            );
+            const remainingDocuments = this.documentsPendingUpload();
 
             return from(remainingDocuments).pipe(
 
@@ -883,6 +947,7 @@ export class Register {
         this.accountForm.controls.password.reset();
         this.accountForm.controls.confirmPassword.reset();
         this.selectedDocuments.set([]);
+        this.persistedDocuments.set([]);
         this.uploadedDocuments.clear();
 
         if (
@@ -992,6 +1057,7 @@ export class Register {
       } else {
         this.selectedAccountType.set(resume.draft.draft_details.organization_type);
         this.draftApplicationId.set(resume.draft.application_id);
+        this.persistedDocuments.set(resume.draft.documents ?? []);
         this.currentStep.set(3);
       }
     }

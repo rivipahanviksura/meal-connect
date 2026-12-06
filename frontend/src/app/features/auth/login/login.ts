@@ -203,6 +203,7 @@ export class Login {
                   application_id: draft.application_id,
                   status: 'draft',
                   draft_details: draft.draft_details,
+                  documents: Array.isArray(draft.documents) ? draft.documents : [],
                 },
                 email: data.user.email,
                 accessToken: data.access_token,

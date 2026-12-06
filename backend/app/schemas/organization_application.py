@@ -110,6 +110,24 @@ class ApplicationDraftResponse(BaseModel):
     data: ApplicationDraft
 
 
+# MEAL-13: Supported organization verification documents.
+DocumentType = Literal[
+    "registration_certificate",
+    "representative_authorization",
+    "supporting_document",
+    "food_premises_certificate",
+    "trade_licence",
+]
+
+
+class ApplicationDocumentMetadata(BaseModel):
+    document_id: int
+    document_type: DocumentType
+    original_filename: str
+    content_type: str
+    file_size_bytes: int
+
+
 class ApplicationSummary(BaseModel):
     application_id: int
     organization_id: int
@@ -123,6 +141,7 @@ class ApplicationSummary(BaseModel):
     ]
     review_note: str | None = None
     draft_details: ApplicationRequest | None = None
+    documents: list[ApplicationDocumentMetadata] = Field(default_factory=list)
 
 
 class ApplicationPagination(BaseModel):
@@ -135,16 +154,6 @@ class ApplicationPagination(BaseModel):
 class ApplicationListResponse(BaseModel):
     data: list[ApplicationSummary]
     pagination: ApplicationPagination
-
-
-# MEAL-13: Supported organization verification documents.
-DocumentType = Literal[
-    "registration_certificate",
-    "representative_authorization",
-    "supporting_document",
-    "food_premises_certificate",
-    "trade_licence",
-]
 
 
 class ApplicationDocument(BaseModel):
