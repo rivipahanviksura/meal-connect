@@ -253,6 +253,9 @@ export class CreateDonation {
     };
 
     this.saving.set(true);
+    // Prevent edits while the request is in flight so the displayed form
+    // cannot diverge from the payload being persisted.
+    this.form.disable();
 
     this.api
       .createDraft(payload, token)
@@ -274,6 +277,7 @@ export class CreateDonation {
         },
 
         error: error => {
+          this.form.enable();
           this.errorMessage.set(
             this.getErrorMessage(
               error,

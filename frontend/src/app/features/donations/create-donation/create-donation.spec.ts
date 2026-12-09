@@ -1,6 +1,6 @@
 
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { DonationApi } from '../services/donation-api';
@@ -92,6 +92,7 @@ describe('CreateDonation', () => {
 
   afterEach(() => {
     session.clear();
+    vi.useRealTimers();
   });
 
   it('should create', () => {
@@ -287,6 +288,33 @@ describe('CreateDonation', () => {
     expect(component.saving()).toBe(false);
   });
 
+  it('keeps the form locked until a delayed draft save returns the saved values', () => {
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+    const response = new Subject<{ data: Donation }>();
+
+    setValidForm(component);
+    api.createDraft.mockReturnValue(response);
+
+    component.saveDraft();
+    fixture.detectChanges();
+
+    const titleInput = fixture.nativeElement.querySelector(
+      '#title',
+    ) as HTMLInputElement;
+    expect(component.saving()).toBe(true);
+    expect(titleInput.disabled).toBe(true);
+
+    response.next({ data: draftDonation });
+    response.complete();
+    fixture.detectChanges();
+
+    expect(component.form.disabled).toBe(true);
+    expect(titleInput.disabled).toBe(true);
+    expect(titleInput.value).toBe(draftDonation.title);
+    expect(component.donation()?.title).toBe(titleInput.value);
+  });
+
   it('handles draft save API failure', () => {
     const fixture = TestBed.createComponent(CreateDonation);
     const component = fixture.componentInstance;
@@ -309,6 +337,9 @@ describe('CreateDonation', () => {
   });
 
   it('publishes a saved draft successfully and updates the status', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+
     const fixture = TestBed.createComponent(CreateDonation);
     const component = fixture.componentInstance;
 
@@ -338,6 +369,9 @@ describe('CreateDonation', () => {
   });
 
   it('handles publish API failure without changing the draft status', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+
     const fixture = TestBed.createComponent(CreateDonation);
     const component = fixture.componentInstance;
 

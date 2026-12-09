@@ -48,7 +48,7 @@
 
     <fieldset
       class="donation-fields"
-      [disabled]="isDraftSaved() || isPublished()"
+      [disabled]="saving() || isDraftSaved() || isPublished()"
     >
 
       <section class="form-section" aria-labelledby="food-heading">
