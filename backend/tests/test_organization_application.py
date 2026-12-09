@@ -20,6 +20,11 @@ from app.db.models.organization import (
     VerificationStatus,
 )
 from app.db.models.user import AccountStatus, User, UserRole
+from app.db.models.organization_document import (
+    OrganizationDocument,
+    OrganizationDocumentContent,
+)
+from app.api.organization_application import application_summary
 from app.schemas.organization_application import (
     BusinessApplication,
     NgoApplication,
@@ -31,6 +36,7 @@ from app.services.organization_application import (
     RegistrationNumberAlreadyExistsError,
     create_application_draft,
 )
+from app.services.application_submission import current_documents
 
 
 @compiles(BigInteger, "sqlite")
@@ -57,6 +63,8 @@ def db():
             User.__table__,
             Organization.__table__,
             OrganizationMembership.__table__,
+            OrganizationDocument.__table__,
+            OrganizationDocumentContent.__table__,
         ],
     )
 
@@ -305,3 +313,91 @@ def test_duplicate_registration_number_is_rejected(
         )
 
     assert db.query(Organization).count() == 1
+
+
+def test_application_summary_includes_safe_existing_document_metadata(
+    db,
+    business_user,
+):
+    draft = create_application_draft(
+        db,
+        business_user.user_id,
+        business_payload(),
+    )
+
+    document = OrganizationDocument(
+        organization_id=draft.organization_id,
+        uploaded_by_user_id=business_user.user_id,
+        document_type="registration_certificate",
+        storage_key="private/test-registration.pdf",
+        original_filename="registration.pdf",
+        content_type="application/pdf",
+        file_size_bytes=2048,
+    )
+
+    db.add(document)
+    db.commit()
+    db.refresh(document)
+
+    document_content = OrganizationDocumentContent(
+        document_id=document.document_id,
+        content=b"%PDF-1.4 test document content",
+    )
+
+    db.add(document_content)
+    db.commit()
+
+    organization = db.get(
+        Organization,
+        draft.organization_id,
+    )
+
+    result = application_summary(db, organization)
+
+    assert len(result.documents) == 1
+    assert result.documents[0].document_type == "registration_certificate"
+    assert result.documents[0].original_filename == "registration.pdf"
+    assert result.documents[0].file_size_bytes == 2048
+    assert not hasattr(result.documents[0], "storage_key")
+
+
+def test_current_document_is_newest_revision_with_stored_content(db, business_user):
+    draft = create_application_draft(
+        db,
+        business_user.user_id,
+        business_payload(),
+    )
+    stored = OrganizationDocument(
+        organization_id=draft.organization_id,
+        uploaded_by_user_id=business_user.user_id,
+        document_type="registration_certificate",
+        storage_key="private/stored-registration.pdf",
+        original_filename="stored-registration.pdf",
+        content_type="application/pdf",
+        file_size_bytes=100,
+    )
+    db.add(stored)
+    db.flush()
+    db.add(
+        OrganizationDocumentContent(
+            document_id=stored.document_id,
+            content=b"%PDF-stored",
+        )
+    )
+    db.flush()
+
+    newer_without_content = OrganizationDocument(
+        organization_id=draft.organization_id,
+        uploaded_by_user_id=business_user.user_id,
+        document_type="registration_certificate",
+        storage_key="private/empty-registration.pdf",
+        original_filename="empty-registration.pdf",
+        content_type="application/pdf",
+        file_size_bytes=100,
+    )
+    db.add(newer_without_content)
+    db.commit()
+
+    current = current_documents(db, draft.organization_id)
+
+    assert current["registration_certificate"].document_id == stored.document_id
