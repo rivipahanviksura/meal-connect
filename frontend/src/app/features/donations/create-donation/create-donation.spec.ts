@@ -388,6 +388,29 @@ describe('CreateDonation', () => {
     expect(component.saving()).toBe(true);
   });
 
+  it('ignores publish responses after the authenticated account switches', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+    const response = new Subject<{ data: Donation }>();
+    component.donation.set(draftDonation);
+    api.publish.mockReturnValue(response);
+
+    component.publish();
+    session.establishSession({
+      userId: 2, role: 'business_staff', isActive: true,
+      organizationId: 21, membershipStatus: 'active', membershipActive: true,
+      verificationStatus: 'approved', applicationStatus: 'verified',
+    }, 'other-token', 1800);
+    response.next({ data: publishedDonation });
+    response.complete();
+
+    expect(component.donation()).toEqual(draftDonation);
+    expect(component.successMessage()).toBeNull();
+    expect(component.publishing()).toBe(true);
+  });
+
   it('maps backend validation fields to controls and displays the messages', () => {
     const fixture = TestBed.createComponent(CreateDonation);
     const component = fixture.componentInstance;
