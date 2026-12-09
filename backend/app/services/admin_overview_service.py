@@ -29,6 +29,9 @@ from app.schemas.admin_overview import (
     AdminDonationQuery,
     AdminDonationRecord,
     AdminDonationListResponse,
+    AdminRequestQuery,
+    AdminRequestRecord,
+    AdminRequestListResponse,
 )
 
 
@@ -406,6 +409,129 @@ def list_admin_donations(
     ]
 
     return AdminDonationListResponse(
+        data=records,
+        pagination=build_pagination(
+            page=filters.page,
+            page_size=filters.page_size,
+            total_items=total_items,
+        ),
+    )
+
+# ==========================================================
+# Donation Request Records and Filtering
+# ==========================================================
+
+def list_admin_requests(
+    db: Session,
+    filters: AdminRequestQuery,
+) -> AdminRequestListResponse:
+
+    conditions = []
+
+    if filters.search is not None:
+        conditions.append(
+            or_(
+                Donation.title.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+                Organization.name.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+            )
+        )
+
+    if filters.status is not None:
+        conditions.append(
+            DonationRequest.status == filters.status
+        )
+
+    if filters.donation_id is not None:
+        conditions.append(
+            DonationRequest.donation_id
+            == filters.donation_id
+        )
+
+    if filters.ngo_organization_id is not None:
+        conditions.append(
+            DonationRequest.ngo_organization_id
+            == filters.ngo_organization_id
+        )
+
+    # Count matching request records before pagination.
+    count_statement = (
+        select(func.count(DonationRequest.request_id))
+        .select_from(DonationRequest)
+        .join(
+            Donation,
+            Donation.donation_id
+            == DonationRequest.donation_id,
+        )
+        .join(
+            Organization,
+            Organization.organization_id
+            == DonationRequest.ngo_organization_id,
+        )
+        .where(*conditions)
+    )
+
+    total_items = db.scalar(count_statement) or 0
+
+    offset = (filters.page - 1) * filters.page_size
+
+    # Retrieve the requested page with donation and NGO details.
+    statement = (
+        select(
+            DonationRequest,
+            Donation.title.label("donation_title"),
+            Donation.quantity_unit,
+            Organization.name.label("ngo_organization_name"),
+        )
+        .select_from(DonationRequest)
+        .join(
+            Donation,
+            Donation.donation_id
+            == DonationRequest.donation_id,
+        )
+        .join(
+            Organization,
+            Organization.organization_id
+            == DonationRequest.ngo_organization_id,
+        )
+        .where(*conditions)
+        .order_by(
+            DonationRequest.created_at.desc(),
+            DonationRequest.request_id.desc(),
+        )
+        .offset(offset)
+        .limit(filters.page_size)
+    )
+
+    rows = db.execute(statement).all()
+
+    records = [
+        AdminRequestRecord(
+            request_id=request.request_id,
+
+            donation_id=request.donation_id,
+            donation_title=donation_title,
+
+            ngo_organization_id=request.ngo_organization_id,
+            ngo_organization_name=ngo_name,
+
+            requested_quantity=request.requested_quantity,
+            quantity_unit=quantity_unit,
+
+            status=request.status,
+
+            created_at=request.created_at,
+            updated_at=request.updated_at,
+        )
+        for request, donation_title, quantity_unit, ngo_name in rows
+    ]
+
+    return AdminRequestListResponse(
         data=records,
         pagination=build_pagination(
             page=filters.page,
