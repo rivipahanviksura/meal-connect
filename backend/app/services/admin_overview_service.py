@@ -26,6 +26,9 @@ from app.schemas.admin_overview import (
     AdminOrganizationQuery,
     AdminOrganizationRecord,
     AdminOrganizationListResponse,
+    AdminDonationQuery,
+    AdminDonationRecord,
+    AdminDonationListResponse,
 )
 
 
@@ -279,6 +282,130 @@ def list_admin_organizations(
     ]
 
     return AdminOrganizationListResponse(
+        data=records,
+        pagination=build_pagination(
+            page=filters.page,
+            page_size=filters.page_size,
+            total_items=total_items,
+        ),
+    )
+
+# ==========================================================
+# Donation Records and Filtering
+# ==========================================================
+
+def list_admin_donations(
+    db: Session,
+    filters: AdminDonationQuery,
+) -> AdminDonationListResponse:
+
+    conditions = []
+
+    if filters.search is not None:
+        conditions.append(
+            or_(
+                Donation.title.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+                Organization.name.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+            )
+        )
+
+    if filters.status is not None:
+        conditions.append(
+            Donation.status == filters.status
+        )
+
+    if filters.organization_id is not None:
+        conditions.append(
+            Donation.organization_id
+            == filters.organization_id
+        )
+
+    if filters.category is not None:
+        conditions.append(
+            func.lower(Donation.category)
+            == filters.category.lower()
+        )
+
+    if filters.city is not None:
+        conditions.append(
+            func.lower(Donation.pickup_city)
+            == filters.city.lower()
+        )
+
+    # Count matching donation records before pagination.
+    count_statement = (
+        select(func.count(Donation.donation_id))
+        .select_from(Donation)
+        .join(
+            Organization,
+            Organization.organization_id
+            == Donation.organization_id,
+        )
+        .where(*conditions)
+    )
+
+    total_items = db.scalar(count_statement) or 0
+
+    offset = (filters.page - 1) * filters.page_size
+
+    # Retrieve the requested page with publisher information.
+    statement = (
+        select(
+            Donation,
+            Organization.name.label("organization_name"),
+        )
+        .join(
+            Organization,
+            Organization.organization_id
+            == Donation.organization_id,
+        )
+        .where(*conditions)
+        .order_by(
+            Donation.created_at.desc(),
+            Donation.donation_id.desc(),
+        )
+        .offset(offset)
+        .limit(filters.page_size)
+    )
+
+    rows = db.execute(statement).all()
+
+    records = [
+        AdminDonationRecord(
+            donation_id=donation.donation_id,
+            organization_id=donation.organization_id,
+            organization_name=organization_name,
+
+            title=donation.title,
+            category=donation.category,
+
+            total_quantity=donation.total_quantity,
+            allocated_quantity=donation.allocated_quantity,
+            remaining_quantity=(
+                donation.total_quantity
+                - donation.allocated_quantity
+            ),
+            quantity_unit=donation.quantity_unit,
+
+            pickup_city=donation.pickup_city,
+            available_from=donation.available_from,
+            pickup_deadline=donation.pickup_deadline,
+
+            status=donation.status,
+
+            created_at=donation.created_at,
+            updated_at=donation.updated_at,
+        )
+        for donation, organization_name in rows
+    ]
+
+    return AdminDonationListResponse(
         data=records,
         pagination=build_pagination(
             page=filters.page,
