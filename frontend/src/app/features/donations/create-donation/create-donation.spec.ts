@@ -1,4 +1,5 @@
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 
@@ -361,11 +362,49 @@ describe('CreateDonation', () => {
     expect(component.donation()?.status).toBe('available');
     expect(component.isPublished()).toBe(true);
 
-    expect(component.successMessage()).toBe(
-      'Your donation is now published and available.',
-    );
+    expect(component.successMessage()).toContain('will be discoverable by NGOs from');
 
     expect(component.publishing()).toBe(false);
+  });
+
+  it('ignores draft responses after the authenticated account switches', () => {
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+    const response = new Subject<{ data: Donation }>();
+    setValidForm(component);
+    api.createDraft.mockReturnValue(response);
+
+    component.saveDraft();
+    session.establishSession({
+      userId: 2, role: 'business_staff', isActive: true,
+      organizationId: 21, membershipStatus: 'active', membershipActive: true,
+      verificationStatus: 'approved', applicationStatus: 'verified',
+    }, 'other-token', 1800);
+    response.next({ data: draftDonation });
+    response.complete();
+
+    expect(component.donation()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+    expect(component.saving()).toBe(true);
+  });
+
+  it('maps backend validation fields to controls and displays the messages', () => {
+    const fixture = TestBed.createComponent(CreateDonation);
+    const component = fixture.componentInstance;
+    setValidForm(component);
+    api.createDraft.mockReturnValue(throwError(() => new HttpErrorResponse({
+      status: 422,
+      error: { error: { message: 'Invalid donation.', fields: [
+        { field: 'total_quantity', message: 'Quantity exceeds available stock.', code: 'value_error' },
+      ] } },
+    })));
+
+    component.saveDraft();
+    fixture.detectChanges();
+    expect(component.errorMessage()).toBe('Invalid donation.');
+    expect(component.serverFieldErrors()).toEqual(['Quantity exceeds available stock.']);
+    expect(component.form.controls.total_quantity.errors?.['server']).toBe('Quantity exceeds available stock.');
+    expect(component.serverFieldErrors()).toEqual(['Quantity exceeds available stock.']);
   });
 
   it('handles publish API failure without changing the draft status', () => {

@@ -29,8 +29,9 @@ export interface Donation {
   title: string;
   category: string;
   description: string | null;
-  total_quantity: number;
-  allocated_quantity: number;
+  // Python Decimal values are serialized by FastAPI as JSON strings.
+  total_quantity: number | string;
+  allocated_quantity: number | string;
   quantity_unit: string;
   allergen_info: string | null;
   storage_instructions: string | null;

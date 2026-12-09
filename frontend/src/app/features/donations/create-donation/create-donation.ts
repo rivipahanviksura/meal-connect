@@ -158,6 +158,7 @@ export class CreateDonation {
   readonly saving = signal(false);
   readonly publishing = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly serverFieldErrors = signal<string[]>([]);
   readonly successMessage = signal<string | null>(null);
   readonly donation = signal<Donation | null>(null);
 
@@ -210,8 +211,9 @@ export class CreateDonation {
     }
 
     const token = this.session.accessToken();
+    const account = this.session.account();
 
-    if (!token || !this.session.isAuthenticated()) {
+    if (!token || !account || !this.session.isAuthenticated()) {
       this.errorMessage.set(
         'Your session has expired. Please sign in again.',
       );
@@ -261,14 +263,14 @@ export class CreateDonation {
       .createDraft(payload, token)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.saving.set(false)),
+        finalize(() => {
+          if (this.isCurrentSession(token, account.userId, account.organizationId)) this.saving.set(false);
+        }),
       )
       .subscribe({
         next: response => {
+          if (!this.isCurrentSession(token, account.userId, account.organizationId)) return;
           this.donation.set(response.data);
-
-          // No update-draft API exists yet.
-          // Lock the form to prevent publishing stale data.
           this.form.disable();
 
           this.successMessage.set(
@@ -277,7 +279,9 @@ export class CreateDonation {
         },
 
         error: error => {
+          if (!this.isCurrentSession(token, account.userId, account.organizationId)) return;
           this.form.enable();
+          this.applyServerFieldErrors(error);
           this.errorMessage.set(
             this.getErrorMessage(
               error,
@@ -301,8 +305,9 @@ export class CreateDonation {
     }
 
     const token = this.session.accessToken();
+    const account = this.session.account();
 
-    if (!token || !this.session.isAuthenticated()) {
+    if (!token || !account || !this.session.isAuthenticated()) {
       this.errorMessage.set(
         'Your session has expired. Please sign in again.',
       );
@@ -328,16 +333,20 @@ export class CreateDonation {
       .publish(donation.donation_id, token)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.publishing.set(false)),
+        finalize(() => {
+          if (this.isCurrentSession(token, account.userId, account.organizationId)) this.publishing.set(false);
+        }),
       )
       .subscribe({
         next: response => {
+          if (!this.isCurrentSession(token, account.userId, account.organizationId)) return;
           this.donation.set(response.data);
 
           if (response.data.status === 'available') {
-            this.successMessage.set(
-              'Your donation is now published and available.',
-            );
+            const startsAt = new Date(response.data.available_from).getTime();
+            this.successMessage.set(startsAt > Date.now()
+              ? `Your donation is published and will be discoverable by NGOs from ${new Date(startsAt).toLocaleString()}.`
+              : 'Your donation is published and available to NGOs now.');
           } else {
             this.errorMessage.set(
               'The server did not confirm that the donation was published.',
@@ -346,6 +355,8 @@ export class CreateDonation {
         },
 
         error: error => {
+          if (!this.isCurrentSession(token, account.userId, account.organizationId)) return;
+          this.applyServerFieldErrors(error);
           this.errorMessage.set(
             this.getErrorMessage(
               error,
@@ -354,6 +365,34 @@ export class CreateDonation {
           );
         },
       });
+  }
+
+  private isCurrentSession(token: string, userId: number, organizationId: number | null | undefined): boolean {
+    const current = this.session.account();
+    return this.session.accessToken() === token && this.session.isAuthenticated() &&
+      current?.userId === userId && current.organizationId === organizationId &&
+      !this.session.expireSessionIfNeeded();
+  }
+
+  private applyServerFieldErrors(error: unknown): void {
+    if (!(error instanceof HttpErrorResponse)) return;
+    const fields = error.error?.error?.fields;
+    if (!Array.isArray(fields)) return;
+    const messages: string[] = [];
+    for (const item of fields) {
+      if (!item || typeof item.field !== 'string' || typeof item.message !== 'string') continue;
+      const name = item.field.split('.').at(-1) as keyof typeof this.form.controls;
+      const control = this.form.controls[name];
+      if (!control) continue;
+      const submittedValue = control.value;
+      control.addValidators(() => control.value === submittedValue
+        ? { server: item.message }
+        : null);
+      control.updateValueAndValidity();
+      control.markAsTouched();
+      messages.push(item.message);
+    }
+    this.serverFieldErrors.set(messages);
   }
 
   /**
