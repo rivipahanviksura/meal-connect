@@ -472,3 +472,29 @@ API documentation (when FastAPI is running): `http://127.0.0.1:8000/docs` and `h
 - **MEAL-213 database schema:** checked-in SQLAlchemy models, revision `66af9d4181e5`, and `docs/ER_DIAGRAM.md` are authoritative for implemented DB columns/constraints; MEAL-6 supplies historical design context.
 
 **Change control:** MEAL-80 refinements are approved by the team leader; this revised document must still be synchronized with MEAL-62 v1.6, MEAL-74 schemas, and reviewed by the team before it is a fully synchronized implementation contract. Any agreed route, payload or error-format change must update this document, canonical MEAL-62 v1.6, FastAPI schemas/OpenAPI, Angular service types and QA cases together. Keep status labels honest: a documented planned route is not a working endpoint.
+
+---
+
+## MEAL-143 — Admin Overview and Record Lists
+
+**Implementation status:** Implemented and locally tested on
+`feature/MEAL-143-admin-overview-record-lists`; pending review
+and integration into `develop`.
+
+| Method | Path | Access |
+|---|---|---|
+| GET | `/admin/overview` | Active Admin |
+| GET | `/admin/organizations` | Active Admin |
+| GET | `/admin/donations` | Active Admin |
+| GET | `/admin/requests` | Active Admin |
+
+These endpoints provide read-only dashboard statistics and
+paginated administrative records.
+
+For the implemented request parameters, response schemas,
+authorization rules, frontend integration guidance, test coverage,
+and known limitations, refer to:
+
+[MEAL-143 Admin API Integration Guide](./MEAL-143_ADMIN_API_GUIDE.md)
+
+Account listing integration remains dependent on MEAL-144.
