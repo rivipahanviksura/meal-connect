@@ -1,7 +1,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models.user import User, AccountStatus
@@ -22,6 +22,10 @@ from app.schemas.admin_overview import (
     AdminRequestStatistics,
     AdminOverviewData,
     AdminOverviewResponse,
+    AdminPagination,
+    AdminOrganizationQuery,
+    AdminOrganizationRecord,
+    AdminOrganizationListResponse,
 )
 
 
@@ -163,4 +167,122 @@ def get_admin_overview(
             requests=get_request_statistics(db),
             generated_at=datetime.now(timezone.utc),
         )
+    )
+
+# ==========================================================
+# Shared Pagination Helper
+# ==========================================================
+
+def build_pagination(
+    *,
+    page: int,
+    page_size: int,
+    total_items: int,
+) -> AdminPagination:
+
+    total_pages = (
+        (total_items + page_size - 1) // page_size
+    )
+
+    return AdminPagination(
+        page=page,
+        page_size=page_size,
+        total_items=total_items,
+        total_pages=total_pages,
+    )
+
+# ==========================================================
+# Organization Records and Filtering
+# ==========================================================
+
+def list_admin_organizations(
+    db: Session,
+    filters: AdminOrganizationQuery,
+) -> AdminOrganizationListResponse:
+
+    conditions = []
+
+    if filters.search is not None:
+        conditions.append(
+            or_(
+                Organization.name.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+                Organization.registration_number.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+            )
+        )
+
+    if filters.organization_type is not None:
+        conditions.append(
+            Organization.type == filters.organization_type
+        )
+
+    if filters.verification_status is not None:
+        conditions.extend([
+            Organization.submitted_at.is_not(None),
+            Organization.verification_status
+            == filters.verification_status,
+        ])
+
+    if filters.is_draft is True:
+        conditions.append(
+            Organization.submitted_at.is_(None)
+        )
+
+    elif filters.is_draft is False:
+        conditions.append(
+            Organization.submitted_at.is_not(None)
+        )
+
+    # Count all matching records before pagination.
+    count_statement = (
+        select(func.count(Organization.organization_id))
+        .where(*conditions)
+    )
+
+    total_items = db.scalar(count_statement) or 0
+
+    offset = (filters.page - 1) * filters.page_size
+
+    # Retrieve only the requested page.
+    statement = (
+        select(Organization)
+        .where(*conditions)
+        .order_by(
+            Organization.created_at.desc(),
+            Organization.organization_id.desc(),
+        )
+        .offset(offset)
+        .limit(filters.page_size)
+    )
+
+    organizations = db.scalars(statement).all()
+
+    records = [
+        AdminOrganizationRecord(
+            organization_id=organization.organization_id,
+            name=organization.name,
+            organization_type=organization.type,
+            registration_number=organization.registration_number,
+            city=organization.city,
+            verification_status=organization.verification_status,
+            is_draft=organization.submitted_at is None,
+            submitted_at=organization.submitted_at,
+            created_at=organization.created_at,
+            updated_at=organization.updated_at,
+        )
+        for organization in organizations
+    ]
+
+    return AdminOrganizationListResponse(
+        data=records,
+        pagination=build_pagination(
+            page=filters.page,
+            page_size=filters.page_size,
+            total_items=total_items,
+        ),
     )
