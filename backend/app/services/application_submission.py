@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models.organization import (
@@ -85,18 +85,34 @@ def current_documents(
     db: Session,
     application_id: int,
 ) -> dict[str, OrganizationDocument]:
-    # The newest immutable upload of each type is the current revision.
-    rows = db.scalars(
-        select(OrganizationDocument)
-        .join(OrganizationDocumentContent)
+    # Select the newest document revision of each type.
+    # Only documents with stored content are considered current.
+    latest_document_ids = (
+        select(
+            func.max(OrganizationDocument.document_id).label(
+                "document_id"
+            )
+        )
+        .join(
+            OrganizationDocumentContent,
+            OrganizationDocumentContent.document_id
+            == OrganizationDocument.document_id,
+        )
         .where(
             OrganizationDocument.organization_id == application_id
         )
-        .order_by(
-            OrganizationDocument.document_type,
-            OrganizationDocument.document_id.desc(),
+        .group_by(OrganizationDocument.document_type)
+        .subquery()
+    )
+
+    rows = db.scalars(
+        select(OrganizationDocument)
+        .join(
+            latest_document_ids,
+            OrganizationDocument.document_id
+            == latest_document_ids.c.document_id,
         )
-        .distinct(OrganizationDocument.document_type)
+        .order_by(OrganizationDocument.document_type)
     )
 
     return {
