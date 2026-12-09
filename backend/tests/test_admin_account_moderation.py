@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import create_engine, select
+from sqlalchemy import BigInteger, create_engine, select
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -13,6 +14,11 @@ from app.db.models.status_history import StatusHistory
 from app.db.models.user import AccountStatus, User, UserRole
 from app.db.session import get_db
 from app.main import app
+
+
+@compiles(BigInteger, "sqlite")
+def compile_bigint_sqlite(type_, compiler, **kwargs):
+    return "INTEGER"
 
 
 @pytest.fixture
