@@ -22,7 +22,7 @@ from app.api.admin_organization_applications import (
 from app.api.admin_verification import (
     router as admin_verification_router,
 )
-
+from app.api.admin_overview import router as admin_overview_router
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -44,3 +44,5 @@ api_router.include_router(admin_organization_applications_router)
 
 # MEAL-89
 api_router.include_router(admin_verification_router)
+
+api_router.include_router(admin_overview_router)
