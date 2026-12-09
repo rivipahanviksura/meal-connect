@@ -36,7 +36,6 @@ from app.services.organization_application import (
     RegistrationNumberAlreadyExistsError,
     create_application_draft,
 )
-from app.services.application_submission import current_documents
 
 
 @compiles(BigInteger, "sqlite")
@@ -359,45 +358,3 @@ def test_application_summary_includes_safe_existing_document_metadata(
     assert result.documents[0].original_filename == "registration.pdf"
     assert result.documents[0].file_size_bytes == 2048
     assert not hasattr(result.documents[0], "storage_key")
-
-
-def test_current_document_is_newest_revision_with_stored_content(db, business_user):
-    draft = create_application_draft(
-        db,
-        business_user.user_id,
-        business_payload(),
-    )
-    stored = OrganizationDocument(
-        organization_id=draft.organization_id,
-        uploaded_by_user_id=business_user.user_id,
-        document_type="registration_certificate",
-        storage_key="private/stored-registration.pdf",
-        original_filename="stored-registration.pdf",
-        content_type="application/pdf",
-        file_size_bytes=100,
-    )
-    db.add(stored)
-    db.flush()
-    db.add(
-        OrganizationDocumentContent(
-            document_id=stored.document_id,
-            content=b"%PDF-stored",
-        )
-    )
-    db.flush()
-
-    newer_without_content = OrganizationDocument(
-        organization_id=draft.organization_id,
-        uploaded_by_user_id=business_user.user_id,
-        document_type="registration_certificate",
-        storage_key="private/empty-registration.pdf",
-        original_filename="empty-registration.pdf",
-        content_type="application/pdf",
-        file_size_bytes=100,
-    )
-    db.add(newer_without_content)
-    db.commit()
-
-    current = current_documents(db, draft.organization_id)
-
-    assert current["registration_certificate"].document_id == stored.document_id

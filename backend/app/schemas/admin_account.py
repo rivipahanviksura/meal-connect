@@ -11,7 +11,7 @@ class AdminAccountStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     account_status: AccountStatusInput
-    reason: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=10, max_length=2000)
 
 
 class AdminAccount(BaseModel):
