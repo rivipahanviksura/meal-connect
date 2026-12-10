@@ -16,7 +16,7 @@ from app.db.models.organization import (
     OrganizationType,
     VerificationStatus,
 )
-
+from app.db.models.user import AccountStatus, UserRole
 
 POSTGRES_MAX_OFFSET = (2**63) - 1
 
@@ -111,7 +111,41 @@ class AdminOverviewData(BaseModel):
 class AdminOverviewResponse(BaseModel):
     data: AdminOverviewData
 
+# ==========================================================
+# User Records
+# ==========================================================
 
+class AdminUserQuery(AdminPaginationQuery):
+    search: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=180,
+    )
+
+    role: UserRole | None = None
+
+    account_status: AccountStatus | None = None
+
+
+class AdminUserRecord(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: int
+    first_name: str
+    last_name: str
+    email: str
+
+    role: UserRole
+    account_status: AccountStatus
+
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminUserListResponse(
+    AdminListResponse[AdminUserRecord]
+):
+    pass
 # ==========================================================
 # Organization Records
 # ==========================================================

@@ -32,6 +32,9 @@ from app.schemas.admin_overview import (
     AdminRequestQuery,
     AdminRequestRecord,
     AdminRequestListResponse,
+    AdminUserQuery,
+    AdminUserRecord,
+    AdminUserListResponse,
 )
 
 
@@ -195,6 +198,95 @@ def build_pagination(
         page_size=page_size,
         total_items=total_items,
         total_pages=total_pages,
+    )
+
+# ==========================================================
+# User Records and Filtering
+# ==========================================================
+
+def list_admin_users(
+    db: Session,
+    filters: AdminUserQuery,
+) -> AdminUserListResponse:
+
+    conditions = []
+
+    # Search users by name or email.
+    if filters.search is not None:
+        conditions.append(
+            or_(
+                User.first_name.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+                User.last_name.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+                User.email.icontains(
+                    filters.search,
+                    autoescape=True,
+                ),
+            )
+        )
+
+    # Filter by user role.
+    if filters.role is not None:
+        conditions.append(
+            User.role == filters.role
+        )
+
+    # Filter by account status.
+    if filters.account_status is not None:
+        conditions.append(
+            User.account_status == filters.account_status
+        )
+
+    # Count matching records before pagination.
+    count_statement = (
+        select(func.count(User.user_id))
+        .where(*conditions)
+    )
+
+    total_items = db.scalar(count_statement) or 0
+
+    offset = (filters.page - 1) * filters.page_size
+
+    # Retrieve only permitted fields.
+    statement = (
+        select(
+            User.user_id,
+            User.first_name,
+            User.last_name,
+            User.email,
+            User.role,
+            User.account_status,
+            User.created_at,
+            User.updated_at,
+        )
+        .where(*conditions)
+        .order_by(
+            User.created_at.desc(),
+            User.user_id.desc(),
+        )
+        .offset(offset)
+        .limit(filters.page_size)
+    )
+
+    rows = db.execute(statement).mappings().all()
+
+    records = [
+        AdminUserRecord.model_validate(row)
+        for row in rows
+    ]
+
+    return AdminUserListResponse(
+        data=records,
+        pagination=build_pagination(
+            page=filters.page,
+            page_size=filters.page_size,
+            total_items=total_items,
+        ),
     )
 
 # ==========================================================

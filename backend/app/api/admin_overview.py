@@ -16,6 +16,8 @@ from app.schemas.admin_overview import (
     AdminDonationListResponse,
     AdminRequestQuery,
     AdminRequestListResponse,
+    AdminUserQuery,
+    AdminUserListResponse,
 )
 
 from app.services.admin_overview_service import (
@@ -23,6 +25,7 @@ from app.services.admin_overview_service import (
     list_admin_organizations,
     list_admin_donations,
     list_admin_requests,
+    list_admin_users,
 )
 
 
@@ -49,6 +52,25 @@ def admin_overview(
 ) -> AdminOverviewResponse:
 
     return get_admin_overview(db)
+
+# ==========================================================
+# Admin User Records
+# ==========================================================
+
+@router.get(
+    "/users",
+    response_model=AdminUserListResponse,
+    summary="List user records",
+)
+def admin_users(
+    filters: Annotated[AdminUserQuery, Query()],
+    current_admin: User = Depends(
+        require_roles(UserRole.admin)
+    ),
+    db: Session = Depends(get_db),
+) -> AdminUserListResponse:
+
+    return list_admin_users(db, filters)
 
 
 # ==========================================================
