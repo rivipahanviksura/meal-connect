@@ -313,3 +313,50 @@ input[type='file']::file-selector-button {
     font-size: 16px;
   }
 }
+
+
+// Uploaded verification document metadata
+.uploaded-document-list {
+  display: grid;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0;
+}
+
+.uploaded-document {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 0.75rem;
+
+  h3 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+
+    > div {
+      min-width: 0;
+    }
+
+    dd {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+  }
+}
+
+@media (max-width: 600px) {
+  .uploaded-document {
+    padding: 0.75rem;
+
+    .details-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

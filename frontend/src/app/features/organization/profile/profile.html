@@ -249,10 +249,49 @@
       <div class="details-card document-card">
         <h2>Verification Documents</h2>
 
+        @if (uploadedDocuments().length > 0) {
+          <ul class="uploaded-document-list"
+              aria-label="Uploaded verification documents">
+            @for (document of uploadedDocuments();
+                  track document.document_id) {
+              <li class="uploaded-document">
+                <h3>
+                  {{ getDocumentTypeLabel(document.document_type) }}
+                </h3>
+
+                <dl class="details-grid">
+                  <div>
+                    <dt>Document ID</dt>
+                    <dd>{{ document.document_id }}</dd>
+                  </div>
+
+                  <div>
+                    <dt>Filename</dt>
+                    <dd>{{ document.original_filename }}</dd>
+                  </div>
+
+                  <div>
+                    <dt>Content Type</dt>
+                    <dd>{{ document.content_type }}</dd>
+                  </div>
+
+                  <div>
+                    <dt>File Size</dt>
+                    <dd>{{ formatDocumentSize(document.file_size_bytes) }}</dd>
+                  </div>
+                </dl>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="muted" role="status">
+            No verification documents are currently available.
+          </p>
+        }
+
         <p class="muted">
-          Existing document details and individual document review
-          statuses are not available in the current application
-          status response.
+          Individual document review statuses are not included
+          in the current application status response.
         </p>
 
         @if (canEdit()) {

@@ -58,6 +58,7 @@ describe('MEAL-86 Organization Profile', () => {
         status === 'rejected'
           ? 'Please upload a clearer document.'
           : null,
+      documents: [],
       draft_details:
         status === 'draft'
           ? {
@@ -1394,5 +1395,201 @@ describe('MEAL-86 Organization Profile', () => {
       );
     }
   );
+
+
+  // Second review: persisted document metadata and upload refresh.
+
+  const existingDocument = {
+    document_id: 101,
+    document_type: 'registration_certificate' as const,
+    original_filename: 'original-registration.pdf',
+    content_type: 'application/pdf',
+    file_size_bytes: 2048
+  };
+
+  it.each([
+    'draft',
+    'pending_verification',
+    'rejected',
+    'verified',
+    'suspended'
+  ] as ApplicationStatus[])(
+    'displays persisted document metadata for %s', status => {
+      const application = {
+        ...makeApplication(status),
+        documents: [existingDocument]
+      };
+
+      profileApiMock.getMyProfile.mockReturnValue(
+        of(makeResponse([application]))
+      );
+
+      render();
+
+      const element = fixture.nativeElement as HTMLElement;
+      const documentCard = element.querySelector(
+        '.uploaded-document'
+      );
+
+      expect(documentCard).not.toBeNull();
+
+      const text = documentCard?.textContent ?? '';
+
+      expect(text).toContain('Registration Certificate');
+      expect(text).toContain('101');
+      expect(text).toContain('original-registration.pdf');
+      expect(text).toContain('application/pdf');
+      expect(text).toContain('2.0 KiB');
+    }
+  );
+
+  it('displays an empty document metadata state', () => {
+    render();
+
+    expect(pageText()).toContain(
+      'No verification documents are currently available.'
+    );
+
+    expect(
+      fixture.nativeElement.querySelectorAll('.uploaded-document').length
+    ).toBe(0);
+  });
+
+  it('reloads persisted metadata after a successful upload', () => {
+    render();
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('draft'),
+        documents: [existingDocument]
+      }]))
+    );
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+    fixture.detectChanges();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(2);
+
+    expect(component.uploadedDocuments())
+      .toEqual([existingDocument]);
+
+    expect(pageText()).toContain(
+      'original-registration.pdf'
+    );
+  });
+
+  it('replaces old metadata after a corrected document upload', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('rejected'),
+        documents: [existingDocument]
+      }]))
+    );
+
+    render();
+
+    const replacement = {
+      ...existingDocument,
+      document_id: 102,
+      original_filename: 'corrected-registration.pdf',
+      file_size_bytes: 4096
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('rejected'),
+        documents: [replacement]
+      }]))
+    );
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+    fixture.detectChanges();
+
+    expect(component.uploadedDocuments())
+      .toEqual([replacement]);
+
+    expect(pageText()).toContain('corrected-registration.pdf');
+    expect(pageText()).not.toContain('original-registration.pdf');
+    expect(pageText()).toContain('4.0 KiB');
+  });
+
+  it('does not refresh metadata after a failed upload', () => {
+    render();
+
+    profileApiMock.uploadDocument.mockReturnValue(
+      throwError(() => makeApiError(
+        422,
+        'VALIDATION_ERROR',
+        'Invalid document.'
+      ))
+    );
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+    fixture.detectChanges();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(1);
+
+    expect(component.documentError())
+      .toContain('Invalid document.');
+  });
+
+  it('does not expose private document storage information', () => {
+    const privateDocument = {
+      ...existingDocument,
+      storage_key: 'private-storage-key-test',
+      storage_path: '/private/document.pdf',
+      public_url: 'https://example.com/private-test.pdf'
+    };
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('verified'),
+        documents: [privateDocument]
+      }]))
+    );
+
+    render();
+
+    const html = fixture.nativeElement.innerHTML;
+
+    expect(html).toContain('original-registration.pdf');
+    expect(html).not.toContain('private-storage-key-test');
+    expect(html).not.toContain('/private/document.pdf');
+    expect(html).not.toContain(
+      'https://example.com/private-test.pdf'
+    );
+  });
+
+  it('clears document metadata when the login session changes', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('draft'),
+        documents: [existingDocument]
+      }]))
+    );
+
+    render();
+
+    expect(pageText()).toContain('original-registration.pdf');
+
+    token.set('different-session-token');
+    fixture.detectChanges();
+
+    expect(component.uploadedDocuments()).toEqual([]);
+    expect(pageText()).not.toContain('original-registration.pdf');
+  });
+
+  it('formats document sizes correctly', () => {
+    render();
+
+    expect(component.formatDocumentSize(512)).toBe('512 B');
+    expect(component.formatDocumentSize(1024)).toBe('1.0 KiB');
+    expect(component.formatDocumentSize(1048576)).toBe('1.00 MiB');
+    expect(component.formatDocumentSize(5242880)).toBe('5.00 MiB');
+  });
 
 });

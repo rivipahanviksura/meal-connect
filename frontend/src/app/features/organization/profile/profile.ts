@@ -60,6 +60,28 @@ export class Profile implements OnInit {
   // Verification document state
   readonly documentTypes = VERIFICATION_DOCUMENT_TYPES;
 
+  readonly uploadedDocuments = computed(
+    () => this.application()?.documents ?? []
+  );
+
+  getDocumentTypeLabel(type: VerificationDocumentType): string {
+    return this.documentTypes.find(
+      item => item.value === type
+    )?.label ?? type;
+  }
+
+  formatDocumentSize(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KiB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+  }
+
   readonly selectedDocumentType =
     signal<VerificationDocumentType>(
       'registration_certificate'
@@ -402,6 +424,8 @@ export class Profile implements OnInit {
           this.documentSuccess.set(
             'Verification document uploaded successfully.'
           );
+
+          this.refreshProfile();
         },
 
         error: (error: unknown) => {

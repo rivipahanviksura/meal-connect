@@ -31,6 +31,14 @@ export interface OrganizationDetails {
   } | null;
 }
 
+export interface VerificationDocumentMetadata {
+  document_id: number;
+  document_type: VerificationDocumentType;
+  original_filename: string;
+  content_type: string;
+  file_size_bytes: number;
+}
+
 export interface OrganizationApplication {
   application_id: number;
   organization_id: number;
@@ -38,6 +46,7 @@ export interface OrganizationApplication {
   status: ApplicationStatus;
   review_note: string | null;
   draft_details: OrganizationDetails | null;
+  documents: VerificationDocumentMetadata[];
 }
 
 export interface MyApplicationsResponse {

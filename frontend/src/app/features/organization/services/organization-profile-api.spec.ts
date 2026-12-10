@@ -32,6 +32,7 @@ describe('MEAL-86 OrganizationProfileApi', () => {
         name: 'Demo Restaurant',
         status: 'draft',
         review_note: null,
+        documents: [],
         draft_details: null
       }
     ],
