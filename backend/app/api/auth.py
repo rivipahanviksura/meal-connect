@@ -11,6 +11,7 @@ from app.core.security import (
 )
 from app.db.session import get_db
 from app.schemas.user import (
+    AccountContextResponse,
     LoginRequest,
     LoginResponse,
     LoginUserSummary,
@@ -23,6 +24,10 @@ from app.services.auth import (
     authenticate_user,
 )
 from app.services.user_service import DuplicateEmailError, create_user_record
+
+from app.api.dependencies import get_active_user
+from app.db.models.user import User, UserRole
+from app.services.account_context import get_account_context
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -68,3 +73,35 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             user=LoginUserSummary.model_validate(user),
         )
     )
+
+# MEAL-227: Authenticated account context API.
+@router.get("/me", response_model=AccountContextResponse)
+def get_my_account_context(
+    current_user: User = Depends(get_active_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role not in (
+        UserRole.admin,
+        UserRole.business_staff,
+        UserRole.ngo_staff,
+    ):
+        return error_response(
+            403,
+            "FORBIDDEN",
+            "You do not have permission.",
+        )
+
+    try:
+        context = get_account_context(
+            db=db,
+            user=current_user,
+        )
+
+    except SQLAlchemyError:
+        return error_response(
+            500,
+            "INTERNAL_ERROR",
+            "Unable to load account context.",
+        )
+
+    return AccountContextResponse(data=context)

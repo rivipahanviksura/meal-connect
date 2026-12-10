@@ -6,28 +6,43 @@ import type { CanActivateFn } from '@angular/router';
 import { navigationAccessGuard } from './navigation-access.guard';
 import { NavigationSessionService } from '../services/navigation-session';
 import type { NavigationAccount } from '../models/navigation-account';
+import { vi } from 'vitest';
 
 describe('Navigation Access Guard – MEAL-71', () => {
   let router: Router;
   let session: NavigationSessionService;
 
+
   const restaurant: NavigationAccount = {
     userId: 1,
     role: 'business_staff',
     isActive: true,
+    accountStatus: 'active',
     organizationId: 10,
+    organizationType: 'restaurant',
+    membershipStatus: 'active',
+    membershipRole: 'owner',
     membershipActive: true,
-    verificationStatus: 'approved'
+    verificationStatus: 'approved',
+    applicationStatus: 'verified',
+    canAccessOrganizationFeatures: true,
   };
 
   const ngo: NavigationAccount = {
     userId: 2,
     role: 'ngo_staff',
     isActive: true,
+    accountStatus: 'active',
     organizationId: 20,
+    organizationType: 'ngo',
+    membershipStatus: 'active',
+    membershipRole: 'owner',
     membershipActive: true,
-    verificationStatus: 'approved'
+    verificationStatus: 'approved',
+    applicationStatus: 'verified',
+    canAccessOrganizationFeatures: true,
   };
+
 
   const admin: NavigationAccount = {
     userId: 3,
@@ -175,4 +190,144 @@ describe('Navigation Access Guard – MEAL-71', () => {
       redirectPath(check(['business_staff']))
     ).toBe('/unauthorized');
   });
+
+  it('blocks approved organizations when backend permission is false', () => {
+    session.setAuthenticatedAccount({
+      ...restaurant,
+      canAccessOrganizationFeatures: false,
+    });
+
+    expect(
+      redirectPath(check(['business_staff']))
+    ).toBe('/unauthorized');
+  });
+
+  it('fails closed when backend permission is missing', () => {
+    session.setAuthenticatedAccount({
+      ...restaurant,
+      canAccessOrganizationFeatures: undefined,
+    });
+
+    expect(
+      redirectPath(check(['business_staff']))
+    ).toBe('/unauthorized');
+  });
+
+  it('blocks invited organization memberships', () => {
+    session.setAuthenticatedAccount({
+      ...restaurant,
+      membershipStatus: 'invited',
+    });
+
+    expect(
+      redirectPath(check(['business_staff']))
+    ).toBe('/unauthorized');
+  });
+
+  it('blocks removed organization memberships', () => {
+    session.setAuthenticatedAccount({
+      ...ngo,
+      membershipStatus: 'removed',
+    });
+
+    expect(
+      redirectPath(check(['ngo_staff']))
+    ).toBe('/unauthorized');
+  });
+
+  it('allows protected route access before absolute expiration', () => {
+    vi.useFakeTimers();
+
+    try {
+      session.establishSession(
+        restaurant,
+        'test-token',
+        60
+      );
+
+      vi.setSystemTime(Date.now() + 59000);
+
+      expect(
+        check(['business_staff'])
+      ).toBe(true);
+
+      expect(session.isAuthenticated()).toBe(true);
+    } finally {
+      session.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it('redirects expired organization sessions to login before the timer executes', () => {
+    vi.useFakeTimers();
+
+    try {
+      session.establishSession(
+        restaurant,
+        'test-token',
+        60
+      );
+
+      vi.setSystemTime(Date.now() + 61000);
+
+      expect(
+        redirectPath(check(['business_staff']))
+      ).toBe('/login');
+
+      expect(session.accessToken()).toBeNull();
+      expect(session.isAuthenticated()).toBe(false);
+    } finally {
+      session.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it('redirects expired Admin sessions to login', () => {
+    vi.useFakeTimers();
+
+    try {
+      session.establishSession(
+        admin,
+        'admin-test-token',
+        60
+      );
+
+      vi.setSystemTime(Date.now() + 61000);
+
+      expect(
+        redirectPath(check(['admin']))
+      ).toBe('/login');
+
+      expect(session.accessToken()).toBeNull();
+      expect(session.isAdmin()).toBe(false);
+    } finally {
+      session.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it('redirects expired NGO sessions to login', () => {
+    vi.useFakeTimers();
+
+    try {
+      session.establishSession(
+        ngo,
+        'ngo-test-token',
+        60
+      );
+
+      vi.setSystemTime(Date.now() + 61000);
+
+      expect(
+        redirectPath(check(['ngo_staff']))
+      ).toBe('/login');
+
+      expect(session.accessToken()).toBeNull();
+      expect(session.isAuthenticated()).toBe(false);
+    } finally {
+      session.clear();
+      vi.useRealTimers();
+    }
+  });
+
 });
