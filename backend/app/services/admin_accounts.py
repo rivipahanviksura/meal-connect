@@ -43,6 +43,11 @@ def update_account_status(
     if old_status == new_status:
         return account
 
+    # Disabled accounts may be activated, but suspension is only valid for
+    # accounts that have already entered the active moderation lifecycle.
+    if old_status == AccountStatus.disabled and new_status != AccountStatus.active:
+        raise HTTPException(status_code=409, detail="INVALID_STATE_TRANSITION")
+
     account.account_status = new_status
     account.updated_at = datetime.now(timezone.utc)
     db.add(

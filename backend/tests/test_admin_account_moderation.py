@@ -98,6 +98,72 @@ def test_admin_can_suspend_and_reactivate_account_with_audit_history(db, client)
     assert all(row.changed_by_user_id == 1 for row in history)
 
 
+def test_admin_can_activate_disabled_account_with_audit_history(db, client):
+    add_user(db, 1, UserRole.admin)
+    target = add_user(db, 2, UserRole.business_staff, AccountStatus.disabled)
+
+    response = client.patch(
+        "/api/v1/admin/accounts/2/status",
+        headers=headers(1),
+        json={"account_status": "active", "reason": "Activation approved"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["account_status"] == "active"
+    db.refresh(target)
+    assert target.account_status == AccountStatus.active
+    history = db.scalars(
+        select(StatusHistory).where(StatusHistory.entity_type == "user_account")
+    ).all()
+    assert [(row.old_status, row.new_status, row.change_reason) for row in history] == [
+        ("disabled", "active", "Activation approved")
+    ]
+
+
+def test_disabled_account_cannot_be_suspended_without_changing_status_or_audit_history(
+    db, client
+):
+    add_user(db, 1, UserRole.admin)
+    target = add_user(db, 2, UserRole.business_staff, AccountStatus.disabled)
+    prior_history = StatusHistory(
+        entity_type="user_account",
+        entity_id=target.user_id,
+        old_status="active",
+        new_status="disabled",
+        changed_by_user_id=1,
+        change_reason="Account disabled during setup",
+    )
+    db.add(prior_history)
+    db.commit()
+    before = [
+        (row.status_history_id, row.old_status, row.new_status, row.change_reason)
+        for row in db.scalars(
+            select(StatusHistory)
+            .where(StatusHistory.entity_type == "user_account")
+            .order_by(StatusHistory.status_history_id)
+        )
+    ]
+
+    response = client.patch(
+        "/api/v1/admin/accounts/2/status",
+        headers=headers(1),
+        json={"account_status": "suspended", "reason": "Policy review"},
+    )
+
+    assert response.status_code == 409
+    db.refresh(target)
+    assert target.account_status == AccountStatus.disabled
+    after = [
+        (row.status_history_id, row.old_status, row.new_status, row.change_reason)
+        for row in db.scalars(
+            select(StatusHistory)
+            .where(StatusHistory.entity_type == "user_account")
+            .order_by(StatusHistory.status_history_id)
+        )
+    ]
+    assert after == before
+
+
 @pytest.mark.parametrize("role", [UserRole.business_staff, UserRole.ngo_staff])
 def test_non_admin_cannot_change_account_status_or_audit_state(db, client, role):
     add_user(db, 1, role)
