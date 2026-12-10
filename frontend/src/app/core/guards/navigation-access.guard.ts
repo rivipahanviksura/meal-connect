@@ -2,20 +2,41 @@
 import { inject } from '@angular/core';
 import {
   CanActivateFn,
-  Router
+  Router,
 } from '@angular/router';
 
 import { NavigationSessionService } from '../services/navigation-session';
+
 import type {
-  AccountRole
+  AccountRole,
 } from '../models/navigation-account';
 
+import {
+  hasAllowedRole,
+  canAccessAdminFeatures,
+  canAccessOrganizationFeatures,
+  canViewApplication,
+  canEditApplication,
+  canStartApplication,
+} from '../permissions/navigation-permissions';
+
+export type NavigationAccessLevel =
+  | 'authenticated'
+  | 'organization'
+  | 'application-view'
+  | 'application-edit'
+  | 'application-start';
+
 export function navigationAccessGuard(
-  allowedRoles: readonly AccountRole[]
+  allowedRoles: readonly AccountRole[],
+  accessLevel: NavigationAccessLevel = 'organization'
 ): CanActivateFn {
   return () => {
     const router = inject(Router);
     const sessionService = inject(NavigationSessionService);
+    if (sessionService.expireSessionIfNeeded()) {
+      return router.createUrlTree(['/login']);
+    }
 
     const session = sessionService.session();
 
@@ -29,29 +50,39 @@ export function navigationAccessGuard(
 
     const account = session.account;
 
-    if (!account.isActive) {
+    if (!hasAllowedRole(account, allowedRoles)) {
       return router.createUrlTree(['/unauthorized']);
     }
 
-    if (!allowedRoles.includes(account.role)) {
-      return router.createUrlTree(['/unauthorized']);
+    let allowed = false;
+
+    switch (accessLevel) {
+      case 'authenticated':
+        allowed = true;
+        break;
+
+      case 'organization':
+        allowed =
+          account.role === 'admin'
+            ? canAccessAdminFeatures(account)
+            : canAccessOrganizationFeatures(account);
+        break;
+
+      case 'application-view':
+        allowed = canViewApplication(account);
+        break;
+
+      case 'application-edit':
+        allowed = canEditApplication(account);
+        break;
+
+      case 'application-start':
+        allowed = canStartApplication(account);
+        break;
     }
 
-    // Admin accounts do not require organization membership.
-    if (account.role === 'admin') {
-      return true;
-    }
-
-    // Restaurant and NGO protected pages require an approved
-    // organization and an active membership.
-    if (
-      account.organizationId == null ||
-      account.membershipActive !== true ||
-      account.verificationStatus !== 'approved'
-    ) {
-      return router.createUrlTree(['/unauthorized']);
-    }
-
-    return true;
+    return allowed
+      ? true
+      : router.createUrlTree(['/unauthorized']);
   };
 }
