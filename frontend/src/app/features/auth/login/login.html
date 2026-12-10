@@ -11,7 +11,7 @@
     @if (loginMessage(); as message) {
       <p role="status">{{ message }}</p>
     }
-    @if (applicationResume.context()) {
+    @if (canContinueApplication()) {
       <button type="button" (click)="continueApplication()">
         Continue application
       </button>
