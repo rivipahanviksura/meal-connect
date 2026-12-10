@@ -77,6 +77,7 @@ public class SwaggerAuthenticationFlowTest {
         secrets.add(password);
         secrets.add(password + "-wrong");
 
+        SwaggerQaEnvironment.swaggerUri();
         driver = new ChromeDriver();
         driver.manage().window().maximize();
         driver.manage().timeouts().pageLoadTimeout(
@@ -98,10 +99,9 @@ public class SwaggerAuthenticationFlowTest {
         lastStatus = null;
         lastBody = null;
 
-        driver.get(System.getProperty(
-                "swagger.url",
-                "http://127.0.0.1:8001/docs"
-        ));
+        var swaggerUri = SwaggerQaEnvironment.swaggerUri();
+        driver.get(swaggerUri.toString());
+        SwaggerQaEnvironment.requireExpectedPage(swaggerUri, driver.getCurrentUrl());
 
         wait.until(d ->
                 !d.findElements(By.cssSelector(".opblock")).isEmpty()

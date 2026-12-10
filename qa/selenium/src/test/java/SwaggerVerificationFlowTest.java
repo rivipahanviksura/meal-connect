@@ -87,6 +87,7 @@ public class SwaggerVerificationFlowTest {
 
         password = "QaTest-" + UUID.randomUUID() + "!";
 
+        SwaggerQaEnvironment.swaggerUri();
         driver = new ChromeDriver();
         driver.manage().window().maximize();
 
@@ -101,12 +102,9 @@ public class SwaggerVerificationFlowTest {
         lastStatus = null;
         lastBody = null;
 
-        String swaggerUrl = System.getProperty("swagger.url", "http://127.0.0.1:8001/docs");
-        java.net.URI uri = java.net.URI.create(swaggerUrl);
-        if (!List.of("127.0.0.1", "localhost").contains(uri.getHost())) {
-            throw new IllegalArgumentException("This QA suite only supports a local test backend");
-        }
-        driver.get(swaggerUrl);
+        var swaggerUri = SwaggerQaEnvironment.swaggerUri();
+        driver.get(swaggerUri.toString());
+        SwaggerQaEnvironment.requireExpectedPage(swaggerUri, driver.getCurrentUrl());
 
         wait.until(d ->
                 !d.findElements(

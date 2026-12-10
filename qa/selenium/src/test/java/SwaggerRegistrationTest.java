@@ -1,7 +1,5 @@
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
-import org.openqa.selenium.OutputType;
-import org.openqa.selenium.TakesScreenshot;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.chrome.ChromeDriver;
@@ -52,6 +50,7 @@ public class SwaggerRegistrationTest {
         actualStatus = null;
         actualBody = null;
 
+        var swaggerUri = SwaggerQaEnvironment.swaggerUri();
         driver = new ChromeDriver();
         driver.manage().window().maximize();
 
@@ -60,12 +59,8 @@ public class SwaggerRegistrationTest {
                 Duration.ofSeconds(25)
         );
 
-        driver.get(
-                System.getProperty(
-                        "swagger.url",
-                        "http://127.0.0.1:8001/docs"
-                )
-        );
+        driver.get(swaggerUri.toString());
+        SwaggerQaEnvironment.requireExpectedPage(swaggerUri, driver.getCurrentUrl());
 
         wait.until(d ->
                 !d.findElements(
@@ -397,53 +392,6 @@ public class SwaggerRegistrationTest {
         try {
             Files.createDirectories(evidenceDirectory);
 
-            if (driver != null) {
-                byte[] screenshotBytes;
-                String screenshotType;
-
-                try {
-                    // Capture only the response table where possible.
-                    WebElement responseTable = driver.findElement(
-                            By.cssSelector(
-                                    ".opblock.is-open "
-                                            + ".live-responses-table"
-                            )
-                    );
-
-                    scrollTo(responseTable);
-
-                    screenshotBytes = responseTable.getScreenshotAs(
-                            OutputType.BYTES
-                    );
-
-                    screenshotType = "response";
-
-                } catch (Exception responseScreenshotError) {
-                    // Fallback helps diagnose page/locator failures.
-                    screenshotBytes = ((TakesScreenshot) driver)
-                            .getScreenshotAs(OutputType.BYTES);
-
-                    screenshotType = "browser";
-                }
-
-                Path screenshot = evidenceDirectory.resolve(
-                        safeName
-                                + "_"
-                                + timestamp
-                                + "_"
-                                + screenshotType
-                                + ".png"
-                );
-
-                Files.write(screenshot, screenshotBytes);
-
-                Reporter.log(
-                        "Screenshot: "
-                                + screenshot.toAbsolutePath(),
-                        true
-                );
-            }
-
             String summary =
                     "Run: " + RUN_ID + System.lineSeparator()
                             + "Scenario: " + scenario
@@ -463,7 +411,7 @@ public class SwaggerRegistrationTest {
             if (result.getThrowable() != null) {
                 summary +=
                         "Failure: "
-                                + result.getThrowable().toString()
+                                + result.getThrowable().getClass().getSimpleName()
                                 + System.lineSeparator();
             }
 
@@ -476,21 +424,6 @@ public class SwaggerRegistrationTest {
                     summary,
                     StandardCharsets.UTF_8
             );
-
-            if (actualBody != null) {
-                Path responseFile = evidenceDirectory.resolve(
-                        safeName
-                                + "_"
-                                + timestamp
-                                + "_response.txt"
-                );
-
-                Files.writeString(
-                        responseFile,
-                        actualBody,
-                        StandardCharsets.UTF_8
-                );
-            }
 
         } catch (Exception exception) {
             evidenceError = exception.toString();

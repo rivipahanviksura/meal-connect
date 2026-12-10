@@ -1,6 +1,7 @@
 """Run manually from the backend folder, using its existing virtual environment."""
 import argparse
 import json
+import os
 import secrets
 from pathlib import Path
 from uuid import uuid4
@@ -41,9 +42,10 @@ def main():
             db.add(user)
             db.flush()
             # Create a NEW test account only; never promote an existing account.
-            with output.open('x', encoding='utf-8') as handle:
-                json.dump({'email': email, 'password': password}, handle, indent=2)
+            descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
+                with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
+                    json.dump({'email': email, 'password': password}, handle, indent=2)
                 db.commit()
             except BaseException:
                 output.unlink(missing_ok=True)
