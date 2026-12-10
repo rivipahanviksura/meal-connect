@@ -32,6 +32,7 @@ from app.schemas.admin_overview import (
     AdminOrganizationQuery,
     AdminDonationQuery,
     AdminRequestQuery,
+    AdminUserQuery,
 )
 
 from app.services.admin_overview_service import (
@@ -44,6 +45,7 @@ from app.services.admin_overview_service import (
     list_admin_organizations,
     list_admin_donations,
     list_admin_requests,
+    list_admin_users,
 )
 
 
@@ -407,6 +409,297 @@ def test_combined_dashboard_overview(populated_db):
 
 
 # ==========================================================
+# User Listing Tests
+# ==========================================================
+
+@pytest.mark.parametrize(
+    "params,expected_ids",
+    [
+        ({}, [5, 4, 3, 2, 1]),
+
+        (
+            {"role": "admin"},
+            [1],
+        ),
+        (
+            {"role": "business_staff"},
+            [4, 2],
+        ),
+        (
+            {"role": "ngo_staff"},
+            [5, 3],
+        ),
+        (
+            {"role": "volunteer"},
+            [],
+        ),
+        (
+            {"account_status": "active"},
+            [3, 2, 1],
+        ),
+        (
+            {"account_status": "suspended"},
+            [4],
+        ),
+        (
+            {"account_status": "disabled"},
+            [5],
+        ),
+        (
+            {"search": "test2"},
+            [2],
+        ),
+        (
+            {"search": "USER"},
+            [5, 4, 3, 2, 1],
+        ),
+        (
+            {"search": "MEAL143-USER3@EXAMPLE.COM"},
+            [3],
+        ),
+        (
+            {
+                "role": "business_staff",
+                "account_status": "active",
+            },
+            [2],
+        ),
+        (
+            {
+                "role": "ngo_staff",
+                "account_status": "disabled",
+                "search": "test5",
+            },
+            [5],
+        ),
+        (
+            {
+                "role": "admin",
+                "account_status": "disabled",
+            },
+            [],
+        ),
+        (
+            {"search": "nonexistent"},
+            [],
+        ),
+        (
+            {"search": "%"},
+            [],
+        ),
+        (
+            {"search": "_"},
+            [],
+        ),
+    ],
+)
+def test_user_filters(
+    populated_db,
+    params,
+    expected_ids,
+):
+    result = list_admin_users(
+        populated_db,
+        AdminUserQuery(**params),
+    )
+
+    assert [
+        item.user_id
+        for item in result.data
+    ] == expected_ids
+
+    assert result.pagination.total_items == len(expected_ids)
+
+    assert result.pagination.total_pages == (
+        (len(expected_ids) + 19) // 20
+    )
+
+def test_user_pagination(populated_db):
+    result = list_admin_users(
+        populated_db,
+        AdminUserQuery(page=2, page_size=2),
+    )
+
+    assert [
+        item.user_id
+        for item in result.data
+    ] == [3, 2]
+
+    assert result.pagination.page == 2
+    assert result.pagination.page_size == 2
+    assert result.pagination.total_items == 5
+    assert result.pagination.total_pages == 3
+
+
+def test_user_last_page(populated_db):
+    result = list_admin_users(
+        populated_db,
+        AdminUserQuery(page=3, page_size=2),
+    )
+
+    assert [
+        item.user_id
+        for item in result.data
+    ] == [1]
+
+    assert result.pagination.total_items == 5
+    assert result.pagination.total_pages == 3
+
+
+def test_user_filtered_pagination(populated_db):
+    result = list_admin_users(
+        populated_db,
+        AdminUserQuery(
+            role=UserRole.business_staff,
+            page=2,
+            page_size=1,
+        ),
+    )
+
+    assert [
+        item.user_id
+        for item in result.data
+    ] == [2]
+
+    assert result.pagination.total_items == 2
+    assert result.pagination.total_pages == 2
+
+
+def test_empty_user_listing(db):
+    result = list_admin_users(
+        db,
+        AdminUserQuery(),
+    )
+
+    assert result.data == []
+    assert result.pagination.total_items == 0
+    assert result.pagination.total_pages == 0
+
+
+def test_user_pagination_without_duplicates(populated_db):
+    user_ids = []
+
+    for page in range(1, 4):
+        result = list_admin_users(
+            populated_db,
+            AdminUserQuery(page=page, page_size=2),
+        )
+
+        user_ids.extend(
+            item.user_id for item in result.data
+        )
+
+    assert user_ids == [5, 4, 3, 2, 1]
+    assert len(user_ids) == len(set(user_ids))
+
+def test_user_listing_newest_first(db):
+    older = create_user(db, 100)
+    newer = create_user(db, 10)
+
+    older.created_at = NOW - timedelta(days=1)
+    newer.created_at = NOW
+
+    db.flush()
+
+    result = list_admin_users(
+        db,
+        AdminUserQuery(),
+    )
+
+    assert [
+        item.user_id
+        for item in result.data
+    ] == [10, 100]
+
+
+def test_user_listing_literal_wildcard_search(db):
+    user = create_user(db, 1)
+
+    user.first_name = "Test%_User"
+
+    create_user(db, 2)
+
+    db.flush()
+
+    for search in ["%", "_"]:
+        result = list_admin_users(
+            db,
+            AdminUserQuery(search=search),
+        )
+
+        assert [
+            item.user_id
+            for item in result.data
+        ] == [1]
+
+
+def test_user_last_name_search(db):
+    user = create_user(db, 1)
+    user.last_name = "Perera"
+
+    create_user(db, 2)
+    db.flush()
+
+    result = list_admin_users(
+        db,
+        AdminUserQuery(search="PERERA"),
+    )
+
+    assert [
+        item.user_id
+        for item in result.data
+    ] == [1]
+
+
+def test_user_listing_response_fields(db):
+    user = create_user(
+        db,
+        1,
+        UserRole.business_staff,
+        AccountStatus.active,
+    )
+
+    user.phone = "0700000000"
+
+    db.flush()
+
+    result = list_admin_users(
+        db,
+        AdminUserQuery(),
+    )
+
+    assert len(result.data) == 1
+
+    record = result.data[0]
+
+    assert record.user_id == user.user_id
+    assert record.first_name == user.first_name
+    assert record.last_name == user.last_name
+    assert record.email == user.email
+    assert record.role == UserRole.business_staff
+    assert record.account_status == AccountStatus.active
+    assert record.created_at is not None
+    assert record.updated_at is not None
+
+    assert set(record.model_dump()) == {
+        "user_id",
+        "first_name",
+        "last_name",
+        "email",
+        "role",
+        "account_status",
+        "created_at",
+        "updated_at",
+    }
+
+    payload = result.model_dump_json()
+
+    assert "password_hash" not in payload
+    assert "test-only-placeholder" not in payload
+    assert "phone" not in payload
+    assert "0700000000" not in payload
+
+# ==========================================================
 # Organization Listing Tests
 # ==========================================================
 
@@ -731,6 +1024,7 @@ def test_request_pagination(populated_db):
 @pytest.mark.parametrize(
     "service,schema,total",
     [
+        (list_admin_users, AdminUserQuery, 5),
         (list_admin_organizations, AdminOrganizationQuery, 5),
         (list_admin_donations, AdminDonationQuery, 4),
         (list_admin_requests, AdminRequestQuery, 3),

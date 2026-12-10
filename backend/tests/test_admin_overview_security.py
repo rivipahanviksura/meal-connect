@@ -29,12 +29,14 @@ NOW = datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc)
 
 ADMIN_ENDPOINTS = [
     "/api/v1/admin/overview",
+    "/api/v1/admin/users",
     "/api/v1/admin/organizations",
     "/api/v1/admin/donations",
     "/api/v1/admin/requests",
 ]
 
 LIST_ENDPOINTS = [
+    "/api/v1/admin/users",
     "/api/v1/admin/organizations",
     "/api/v1/admin/donations",
     "/api/v1/admin/requests",
@@ -364,3 +366,202 @@ def test_invalid_query_parameters_rejected(
     )
 
     assert response.status_code == 422
+
+# ==========================================================
+# Admin User Listing API Tests
+# ==========================================================
+
+USER_LIST_ENDPOINT = "/api/v1/admin/users"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"role": "invalid"},
+        {"role": ""},
+        {"role": "super_admin"},
+        {"account_status": "invalid"},
+        {"account_status": ""},
+        {"account_status": "deleted"},
+        {"search": ""},
+        {"search": "   "},
+    ],
+)
+def test_invalid_user_query_parameters(
+    db,
+    client,
+    params,
+):
+    create_user(db)
+
+    response = client.get(
+        USER_LIST_ENDPOINT,
+        headers=auth_headers(),
+        params=params,
+    )
+
+    assert response.status_code == 422
+
+
+def test_admin_user_listing_response_privacy(
+    db,
+    client,
+):
+    create_user(db)
+
+    user = create_user(
+        db,
+        user_id=2,
+        role=UserRole.business_staff,
+    )
+
+    user.phone = "0700000000"
+    db.commit()
+
+    response = client.get(
+        USER_LIST_ENDPOINT,
+        headers=auth_headers(),
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert len(payload["data"]) == 2
+
+    for record in payload["data"]:
+        assert set(record.keys()) == {
+            "user_id",
+            "first_name",
+            "last_name",
+            "email",
+            "role",
+            "account_status",
+            "created_at",
+            "updated_at",
+        }
+
+        assert "password_hash" not in record
+        assert "phone" not in record
+
+    assert "test-only-placeholder" not in response.text
+    assert "0700000000" not in response.text
+
+    assert payload["pagination"] == {
+        "page": 1,
+        "page_size": 20,
+        "total_items": 2,
+        "total_pages": 1,
+    }
+
+def test_admin_user_listing_combined_filters(
+    db,
+    client,
+):
+    create_user(db)
+
+    create_user(
+        db,
+        user_id=2,
+        role=UserRole.business_staff,
+    )
+
+    create_user(
+        db,
+        user_id=3,
+        role=UserRole.business_staff,
+        account_status=AccountStatus.suspended,
+    )
+
+    create_user(
+        db,
+        user_id=4,
+        role=UserRole.ngo_staff,
+    )
+
+    response = client.get(
+        USER_LIST_ENDPOINT,
+        headers=auth_headers(),
+        params={
+            "role": "business_staff",
+            "account_status": "active",
+            "search": "TEST2",
+        },
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert [
+        record["user_id"]
+        for record in payload["data"]
+    ] == [2]
+
+    assert payload["pagination"]["total_items"] == 1
+
+
+def test_admin_user_listing_pagination(
+    db,
+    client,
+):
+    create_user(db)
+
+    for user_id in range(2, 6):
+        create_user(
+            db,
+            user_id=user_id,
+            role=UserRole.business_staff,
+        )
+
+    response = client.get(
+        USER_LIST_ENDPOINT,
+        headers=auth_headers(),
+        params={
+            "page": 2,
+            "page_size": 2,
+        },
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert [
+        record["user_id"]
+        for record in payload["data"]
+    ] == [3, 2]
+
+    assert payload["pagination"] == {
+        "page": 2,
+        "page_size": 2,
+        "total_items": 5,
+        "total_pages": 3,
+    }
+
+
+def test_admin_user_listing_no_matches(
+    db,
+    client,
+):
+    create_user(db)
+
+    response = client.get(
+        USER_LIST_ENDPOINT,
+        headers=auth_headers(),
+        params={
+            "search": "nonexistent-user",
+        },
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "data": [],
+        "pagination": {
+            "page": 1,
+            "page_size": 20,
+            "total_items": 0,
+            "total_pages": 0,
+        },
+    }

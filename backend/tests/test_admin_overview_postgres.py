@@ -37,6 +37,7 @@ from app.schemas.admin_overview import (
     AdminOrganizationQuery,
     AdminDonationQuery,
     AdminRequestQuery,
+    AdminUserQuery,
 )
 
 from app.services.admin_overview_service import (
@@ -44,6 +45,7 @@ from app.services.admin_overview_service import (
     list_admin_organizations,
     list_admin_donations,
     list_admin_requests,
+    list_admin_users,
 )
 
 
@@ -323,6 +325,69 @@ def postgres_data(postgres_db):
         "request_two": request_two,
     }
 
+# ==========================================================
+# PostgreSQL User Listing Test Dataset
+# ==========================================================
+
+@pytest.fixture
+def postgres_user_data(postgres_db):
+    db = postgres_db
+    prefix = f"MEAL143-USERS-{uuid4().hex[:12]}"
+    now = datetime.now(timezone.utc)
+
+    active_business = create_user(
+        db,
+        UserRole.business_staff,
+        AccountStatus.active,
+        prefix,
+    )
+
+    suspended_business = create_user(
+        db,
+        UserRole.business_staff,
+        AccountStatus.suspended,
+        prefix,
+    )
+
+    active_ngo = create_user(
+        db,
+        UserRole.ngo_staff,
+        AccountStatus.active,
+        prefix,
+    )
+
+    disabled_ngo = create_user(
+        db,
+        UserRole.ngo_staff,
+        AccountStatus.disabled,
+        prefix,
+    )
+
+    users = [
+        active_business,
+        suspended_business,
+        active_ngo,
+        disabled_ngo,
+    ]
+
+    for user in users:
+        user.created_at = now
+        user.updated_at = now
+
+    active_business.phone = "0700000000"
+
+    db.flush()
+
+    return {
+        "db": db,
+        "prefix": prefix,
+        "users": users,
+        "active_business": active_business,
+        "suspended_business": suspended_business,
+        "active_ngo": active_ngo,
+        "disabled_ngo": disabled_ngo,
+    }
+
 
 # ==========================================================
 # Database Isolation
@@ -398,6 +463,284 @@ def test_postgresql_dashboard_statistics(postgres_data):
         result.requests.approved
         == baseline.requests.approved + 1
     )
+
+# ==========================================================
+# PostgreSQL User Listing Tests
+# ==========================================================
+
+@pytest.mark.parametrize(
+    "filters,expected_keys",
+    [
+        (
+            {},
+            [
+                "active_business",
+                "suspended_business",
+                "active_ngo",
+                "disabled_ngo",
+            ],
+        ),
+        (
+            {"role": "business_staff"},
+            [
+                "active_business",
+                "suspended_business",
+            ],
+        ),
+        (
+            {"role": "ngo_staff"},
+            [
+                "active_ngo",
+                "disabled_ngo",
+            ],
+        ),
+        (
+            {"account_status": "active"},
+            [
+                "active_business",
+                "active_ngo",
+            ],
+        ),
+        (
+            {"account_status": "suspended"},
+            ["suspended_business"],
+        ),
+        (
+            {"account_status": "disabled"},
+            ["disabled_ngo"],
+        ),
+        (
+            {
+                "role": "business_staff",
+                "account_status": "active",
+            },
+            ["active_business"],
+        ),
+        (
+            {
+                "role": "ngo_staff",
+                "account_status": "disabled",
+            },
+            ["disabled_ngo"],
+        ),
+        (
+            {
+                "role": "admin",
+                "account_status": "active",
+            },
+            [],
+        ),
+    ],
+)
+def test_postgresql_user_filters(
+    postgres_user_data,
+    filters,
+    expected_keys,
+):
+    db = postgres_user_data["db"]
+
+    expected_ids = sorted(
+        [
+            postgres_user_data[key].user_id
+            for key in expected_keys
+        ],
+        reverse=True,
+    )
+
+    result = list_admin_users(
+        db,
+        AdminUserQuery(
+            search=postgres_user_data["prefix"].lower(),
+            **filters,
+        ),
+    )
+
+    assert [
+        record.user_id
+        for record in result.data
+    ] == expected_ids
+
+    assert (
+        result.pagination.total_items
+        == len(expected_ids)
+    )
+
+def test_postgresql_user_pagination(postgres_user_data):
+    db = postgres_user_data["db"]
+    prefix = postgres_user_data["prefix"]
+
+    expected_ids = sorted(
+        [
+            user.user_id
+            for user in postgres_user_data["users"]
+        ],
+        reverse=True,
+    )
+
+    collected_ids = []
+
+    for page in (1, 2):
+        result = list_admin_users(
+            db,
+            AdminUserQuery(
+                search=prefix,
+                page=page,
+                page_size=2,
+            ),
+        )
+
+        assert result.pagination.page == page
+        assert result.pagination.page_size == 2
+        assert result.pagination.total_items == 4
+        assert result.pagination.total_pages == 2
+        assert len(result.data) == 2
+
+        collected_ids.extend(
+            record.user_id
+            for record in result.data
+        )
+
+    assert collected_ids == expected_ids
+    assert len(collected_ids) == len(set(collected_ids))
+
+
+def test_postgresql_user_out_of_range_page(
+    postgres_user_data,
+):
+    result = list_admin_users(
+        postgres_user_data["db"],
+        AdminUserQuery(
+            search=postgres_user_data["prefix"],
+            page=3,
+            page_size=2,
+        ),
+    )
+
+    assert result.data == []
+    assert result.pagination.page == 3
+    assert result.pagination.total_items == 4
+    assert result.pagination.total_pages == 2
+
+
+def test_postgresql_user_empty_search(postgres_db):
+    result = list_admin_users(
+        postgres_db,
+        AdminUserQuery(
+            search=f"nonexistent-{uuid4().hex}",
+        ),
+    )
+
+    assert result.data == []
+    assert result.pagination.total_items == 0
+    assert result.pagination.total_pages == 0
+
+def test_postgresql_user_response_privacy(
+    postgres_user_data,
+):
+    user = postgres_user_data["active_business"]
+
+    result = list_admin_users(
+        postgres_user_data["db"],
+        AdminUserQuery(search=user.email),
+    )
+
+    assert len(result.data) == 1
+
+    record = result.data[0]
+
+    assert record.user_id == user.user_id
+    assert record.email == user.email
+    assert record.role == UserRole.business_staff
+    assert record.account_status == AccountStatus.active
+
+    assert set(record.model_dump()) == {
+        "user_id",
+        "first_name",
+        "last_name",
+        "email",
+        "role",
+        "account_status",
+        "created_at",
+        "updated_at",
+    }
+
+    payload = result.model_dump_json()
+
+    assert "password_hash" not in payload
+    assert "integration-test-only" not in payload
+    assert "phone" not in payload
+    assert "0700000000" not in payload
+
+
+@pytest.mark.parametrize("wildcard", ["%", "_"])
+def test_postgresql_user_literal_wildcard_search(
+    postgres_db,
+    wildcard,
+):
+    prefix = f"MEAL143-{uuid4().hex[:12]}"
+
+    matching_user = create_user(
+        postgres_db,
+        UserRole.business_staff,
+        AccountStatus.active,
+        f"{prefix}{wildcard}",
+    )
+
+    create_user(
+        postgres_db,
+        UserRole.business_staff,
+        AccountStatus.active,
+        f"{prefix}X",
+    )
+
+    result = list_admin_users(
+        postgres_db,
+        AdminUserQuery(
+            search=f"{prefix}{wildcard}",
+        ),
+    )
+
+    assert [
+        record.user_id
+        for record in result.data
+    ] == [matching_user.user_id]
+
+    assert result.pagination.total_items == 1
+
+
+def test_postgresql_user_listing_transaction_rollback(
+    postgres_db,
+):
+    prefix = f"MEAL143-ROLLBACK-{uuid4().hex[:12]}"
+
+    user = create_user(
+        postgres_db,
+        UserRole.business_staff,
+        AccountStatus.active,
+        prefix,
+    )
+
+    user_id = user.user_id
+
+    before = list_admin_users(
+        postgres_db,
+        AdminUserQuery(search=prefix),
+    )
+
+    assert [
+        record.user_id
+        for record in before.data
+    ] == [user_id]
+
+    postgres_db.rollback()
+
+    after = list_admin_users(
+        postgres_db,
+        AdminUserQuery(search=prefix),
+    )
+
+    assert after.data == []
+    assert after.pagination.total_items == 0
 
 
 # ==========================================================

@@ -12,6 +12,8 @@ from app.schemas.admin_overview import (
     AdminOrganizationStatistics,
     AdminDonationStatistics,
     AdminRequestStatistics,
+    AdminUserQuery,
+    AdminUserRecord,
 )
 
 from app.db.models.organization import (
@@ -20,7 +22,8 @@ from app.db.models.organization import (
 )
 from app.db.models.donation import DonationStatus
 from app.db.models.donation_request import RequestStatus
-
+from app.db.models.user import AccountStatus, UserRole
+from datetime import datetime, timezone
 
 # ==========================================================
 # Pagination Validation
@@ -87,6 +90,78 @@ def test_pagination_offset_overflow():
             page=2**63 + 1,
             page_size=1,
         )
+
+# ==========================================================
+# User Query Validation
+# ==========================================================
+
+def test_default_user_query():
+    query = AdminUserQuery()
+
+    assert query.search is None
+    assert query.role is None
+    assert query.account_status is None
+    assert query.page == 1
+    assert query.page_size == 20
+
+
+@pytest.mark.parametrize(
+    "role",
+    list(UserRole),
+)
+def test_valid_user_roles(role):
+    query = AdminUserQuery(role=role.value)
+
+    assert query.role == role
+
+
+@pytest.mark.parametrize(
+    "status",
+    list(AccountStatus),
+)
+def test_valid_user_account_statuses(status):
+    query = AdminUserQuery(
+        account_status=status.value
+    )
+
+    assert query.account_status == status
+
+
+def test_valid_combined_user_filters():
+    query = AdminUserQuery(
+        search="Test User",
+        role="business_staff",
+        account_status="active",
+        page=2,
+        page_size=10,
+    )
+
+    assert query.search == "Test User"
+    assert query.role == UserRole.business_staff
+    assert query.account_status == AccountStatus.active
+    assert query.page == 2
+    assert query.page_size == 10
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"role": "invalid"},
+        {"role": ""},
+        {"role": "super_admin"},
+        {"account_status": "invalid"},
+        {"account_status": ""},
+        {"account_status": "deleted"},
+        {"page": 0},
+        {"page": -1},
+        {"page_size": 0},
+        {"page_size": 101},
+        {"page": 2**63 + 1, "page_size": 1},
+    ],
+)
+def test_invalid_user_filters(params):
+    with pytest.raises(ValidationError):
+        AdminUserQuery(**params)
 
 
 # ==========================================================
@@ -245,6 +320,7 @@ def test_invalid_request_filters(params):
 # ==========================================================
 
 QUERY_MODELS = [
+    AdminUserQuery,
     AdminOrganizationQuery,
     AdminDonationQuery,
     AdminRequestQuery,
@@ -296,6 +372,7 @@ def test_invalid_search(schema, search):
     "schema",
     [
         AdminPaginationQuery,
+        AdminUserQuery,
         AdminOrganizationQuery,
         AdminDonationQuery,
         AdminRequestQuery,
@@ -389,3 +466,38 @@ def test_negative_status_statistics_rejected(schema):
 
         with pytest.raises(ValidationError):
             schema(**values)
+
+def test_user_record_excludes_sensitive_fields():
+    timestamp = datetime.now(timezone.utc)
+
+    record = AdminUserRecord.model_validate({
+        "user_id": 1,
+        "first_name": "Test",
+        "last_name": "User",
+        "email": "test@example.com",
+        "role": "business_staff",
+        "account_status": "active",
+        "created_at": timestamp,
+        "updated_at": timestamp,
+        "password_hash": "example-password-hash",
+        "phone": "0700000000",
+    })
+
+    result = record.model_dump()
+
+    assert set(result.keys()) == {
+        "user_id",
+        "first_name",
+        "last_name",
+        "email",
+        "role",
+        "account_status",
+        "created_at",
+        "updated_at",
+    }
+
+    assert "password_hash" not in result
+    assert "phone" not in result
+    assert result["user_id"] == 1
+    assert result["role"] == UserRole.business_staff
+    assert result["account_status"] == AccountStatus.active
