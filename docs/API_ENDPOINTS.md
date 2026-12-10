@@ -475,6 +475,7 @@ API documentation (when FastAPI is running): `http://127.0.0.1:8000/docs` and `h
 
 ---
 
+
 ## MEAL-143 — Admin Overview and Record Lists
 
 **Implementation status:** Implemented and locally tested on
@@ -484,6 +485,7 @@ and integration into `develop`.
 | Method | Path | Access |
 |---|---|---|
 | GET | `/admin/overview` | Active Admin |
+| GET | `/admin/users` | Active Admin |
 | GET | `/admin/organizations` | Active Admin |
 | GET | `/admin/donations` | Active Admin |
 | GET | `/admin/requests` | Active Admin |
@@ -491,10 +493,18 @@ and integration into `develop`.
 These endpoints provide read-only dashboard statistics and
 paginated administrative records.
 
-For the implemented request parameters, response schemas,
-authorization rules, frontend integration guidance, test coverage,
-and known limitations, refer to:
+The user listing endpoint supports case-insensitive search,
+role filtering, account status filtering, and pagination.
+
+Password hashes and phone numbers are excluded from user
+record responses.
+
+For request parameters, response schemas, pagination,
+authorization rules, frontend integration guidance,
+test coverage, and known limitations, refer to:
 
 [MEAL-143 Admin API Integration Guide](./MEAL-143_ADMIN_API_GUIDE.md)
 
-Account listing integration remains dependent on MEAL-144.
+Account activation and moderation remain within MEAL-144.
+The account listing contract must be coordinated with MEAL-144
+during integration to avoid redundant frontend dependencies.

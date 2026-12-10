@@ -15,8 +15,8 @@
 - Database Migration: Not required
 
 This feature provides read-only administrative dashboard
-statistics and paginated organization, donation, and donation
-request records.
+statistics and paginated user, organization, donation,
+and donation request records.
 
 ## 2. API Base URL
 
@@ -62,6 +62,7 @@ authorization.
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | /admin/overview | Dashboard statistics |
+| GET | /admin/users | User records |
 | GET | /admin/organizations | Organization records |
 | GET | /admin/donations | Donation records |
 | GET | /admin/requests | Donation request records |
@@ -138,7 +139,7 @@ The following values are illustrative.
 
 ## 6. Shared Pagination
 
-All three record listing endpoints support pagination.
+All four record listing endpoints support pagination.
 
 | Parameter | Type | Default | Validation |
 |---|---|---|---|
@@ -173,6 +174,91 @@ Rules:
   the corresponding record ID descending.
 - The ID tie-breaker provides deterministic ordering.
 - Concurrent writes may change results between page requests.
+
+## 6.1 User Records
+
+### GET /admin/users
+
+Returns paginated user identification, role, and account
+status information.
+
+Access is restricted to authenticated, active administrators.
+
+### Query Parameters
+
+All filters are optional.
+
+| Parameter | Type | Description |
+|---|---|---|
+| search | String | First name, last name, or email |
+| role | Enum | admin, business_staff, ngo_staff, volunteer |
+| account_status | Enum | active, suspended, disabled |
+| page | Integer | Requested page, default 1 |
+| page_size | Integer | Records per page, default 20 |
+
+### Example Request
+
+    GET /admin/users?role=business_staff&account_status=active&page=1&page_size=20
+
+### Example Response
+
+```json
+{
+  "data": [
+    {
+      "user_id": 10,
+      "first_name": "Example",
+      "last_name": "User",
+      "email": "user@example.com",
+      "role": "business_staff",
+      "account_status": "active",
+      "created_at": "2026-12-10T10:00:00Z",
+      "updated_at": "2026-12-10T10:00:00Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
+```
+
+### User Filter Rules
+
+- Search performs case-insensitive partial matching.
+- Search applies to first name, last name, and email
+  independently.
+- Combined full-name matching is not supported.
+- Search length must be between 1 and 180 characters.
+- Blank and whitespace-only search strings are rejected.
+- SQL wildcard characters are treated as literal characters.
+- Role and account status filters use exact enum matching.
+- Multiple filters are combined using logical AND.
+- All user roles and account statuses may be listed.
+- Results are sorted by created_at descending and then
+  user_id descending.
+- Shared pagination rules apply.
+
+### Security and Privacy
+
+- Active administrator authorization is mandatory.
+- Suspended and disabled administrators cannot access records.
+- Password hashes and phone numbers are excluded.
+- Only explicitly selected user identification and account
+  status fields are retrieved.
+- This endpoint does not modify user accounts.
+
+### Frontend Account Status Display
+
+| Account Status | Display Label |
+|---|---|
+| active | Active |
+| suspended | Suspended |
+| disabled | Disabled |
+
+Account activation and moderation actions belong to MEAL-144.
 
 ## 7. Organization Records
 
@@ -503,6 +589,52 @@ export type RequestStatus =
   | 'fulfilled';
 ```
 
+### User Record
+
+```typescript
+export type UserRole =
+  | 'admin'
+  | 'business_staff'
+  | 'ngo_staff'
+  | 'volunteer';
+
+export type AccountStatus =
+  | 'active'
+  | 'suspended'
+  | 'disabled';
+
+export interface AdminUserRecord {
+  user_id: number;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: UserRole;
+  account_status: AccountStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminUserQuery {
+  search?: string;
+  role?: UserRole;
+  account_status?: AccountStatus;
+  page?: number;
+  page_size?: number;
+}
+```
+
+The user listing API returns:
+
+```typescript
+AdminListResponse<AdminUserRecord>
+```
+
+Use server-side filtering and pagination. Reset the current
+page to 1 when filters change.
+
+Account moderation actions must use the authorized MEAL-144
+endpoints after their integration.
+
 ### Organization Record
 
 ```typescript
@@ -587,27 +719,58 @@ supported losslessly.
 
 ## 13. Automated Test Coverage
 
-| Test File | Added Tests |
+| Test File | Passed Tests |
 |---|---:|
-| test_admin_overview_schemas.py | 94 |
-| test_admin_overview_security.py | 72 |
-| test_admin_overview_service.py | 56 |
-| test_admin_overview_postgres.py | 11 |
-| Total | 233 |
+| test_admin_overview_schemas.py | 122 |
+| test_admin_overview_security.py | 104 |
+| test_admin_overview_service.py | 83 |
+| test_admin_overview_postgres.py | 27 |
+| Total | 336 |
 
-Latest locally reported backend regression results:
+User listing implementation added 103 automated test cases.
 
-- Passed: 842
-- Failed: 0
-- Skipped: 3
-- Warnings: 1
+All 336 targeted MEAL-143 tests passed.
+The security test suite reported one existing Starlette
+TestClient deprecation warning.
 
-The three skipped tests belong to the existing MEAL-85 opt-in
-PostgreSQL integration suite.
+### Final Regression and Manual API Verification
 
-The existing warning relates to Starlette TestClient and httpx.
+| Verification | Result |
+|---|---|
+| Schema tests | 122 passed |
+| Service tests | 83 passed |
+| Security tests | 104 passed |
+| PostgreSQL integration tests | 27 passed |
+| Total targeted tests | 336 passed |
+| Full backend regression | 945 passed, 3 skipped, 1 warning |
+| Regression execution time | 15.99 seconds |
+| Failed tests | 0 |
+| Database | PostgreSQL – meal_connect_test |
+| Alembic revision | 57cacefc56a2 (head) |
 
-Run MEAL-143 automated tests:
+### Manual Swagger Verification
+
+| Test Case | Scenario | Result |
+|---|---|---|
+| MEAL143-TC001 | Admin dashboard overview | PASS |
+| MEAL143-TC002.1 | Default user listing | PASS |
+| MEAL143-TC002.2 | Combined filters and pagination | Response body PASS |
+| MEAL143-TC002.3 | Case-insensitive user search | Response body PASS |
+| MEAL143-TC003 | Organization records | PASS |
+| MEAL143-TC004 | Donation records | PASS |
+| MEAL143-TC005 | Empty donation request listing | PASS |
+
+### QA Observations
+
+- Three existing MEAL-85 integration tests were skipped because dedicated database environment variables were not configured.
+- One existing Starlette HTTPX deprecation warning was observed. The additional HTTPX2 regression run was intentionally skipped.
+- Legacy demo organizations contain inconsistent draft and verification status values.
+- A legacy demo donation retains its available status despite an elapsed pickup deadline. Expiry reconciliation is outside the scope of this listing endpoint.
+- The MEAL-143 user listing contract should be coordinated with the MEAL-144 account management API.
+- HTTP status codes were not separately recorded for TC002.2 and TC002.3.
+- Non-empty donation request listing was covered by automated tests but was not manually verified.
+
+**Final QA Verdict:** Automated regression passed. All five admin endpoints were manually verified, with the limitations documented above.
 
 ```bash
 python -m pytest tests/test_admin_overview_schemas.py \
@@ -630,10 +793,14 @@ Test transactions are rolled back after execution.
 
 ## 14. Dependencies and Known Limitations
 
-- Account listing integration depends on MEAL-144.
-- The existing `/admin/accounts` endpoint should be reused.
-- No duplicate `/admin/users` endpoint is introduced.
-- Account search, filtering, and pagination are pending integration.
+- User identification, search, filtering, and pagination
+  are implemented through GET /admin/users.
+- Account activation and moderation depend on MEAL-144.
+- The MEAL-144 branch also introduces GET /admin/accounts.
+  Overlapping account listing contracts require coordination
+  during integration.
+- Combined full-name search is not supported.
+- User records exclude password hashes and phone numbers.
 - Organization verification actions remain in the existing
   administrative verification workflow.
 - Donation expiry reconciliation is outside this implementation.
