@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import os
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -24,7 +25,7 @@ from app.db.models.organization import (
     VerificationStatus,
 )
 from app.db.models.user import AccountStatus, User, UserRole
-from app.db.session import get_db, get_engine
+from app.db.session import get_db
 from app.main import app
 from app.services.donation_availability import (
     DonationExpiredError,
@@ -45,20 +46,25 @@ class FrozenDateTime(datetime):
 
 @pytest.fixture
 def db():
-    assert settings.database_url is not None
-    url = make_url(settings.database_url.get_secret_value())
+    database_url = os.getenv("MEAL221_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MEAL221_TEST_DATABASE_URL to run the MEAL-221 PostgreSQL cases.")
+    url = make_url(database_url)
 
-    assert url.get_backend_name() == "postgresql"
-    assert url.database == "meal_connect_test"
-    assert url.host in {"localhost", "127.0.0.1", "::1"}
+    if (
+        url.get_backend_name() != "postgresql"
+        or url.database != "meal_connect_test"
+        or url.host not in {"localhost", "127.0.0.1", "::1"}
+    ):
+        pytest.fail("MEAL221_TEST_DATABASE_URL must point to local PostgreSQL meal_connect_test.")
 
-    engine = get_engine()
+    engine = create_engine(url, pool_pre_ping=True)
 
     try:
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT current_database()")
-            ).scalar_one() == "meal_connect_test"
+            database = connection.execute(text("SELECT current_database()")).scalar_one()
+            if database != "meal_connect_test":
+                pytest.fail("PostgreSQL reported a database other than meal_connect_test.")
 
             connection.rollback()
             outer = connection.begin()
