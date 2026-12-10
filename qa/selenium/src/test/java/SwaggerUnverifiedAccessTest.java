@@ -89,6 +89,7 @@ public class SwaggerUnverifiedAccessTest {
 
         password = "QaTest-" + UUID.randomUUID() + "!";
 
+        SwaggerQaEnvironment.swaggerUri();
         driver = new ChromeDriver();
         driver.manage().window().maximize();
 
@@ -103,12 +104,9 @@ public class SwaggerUnverifiedAccessTest {
         lastStatus = null;
         lastBody = null;
 
-        String swaggerUrl = System.getProperty("swagger.url", "http://127.0.0.1:8001/docs");
-        java.net.URI uri = java.net.URI.create(swaggerUrl);
-        if (!List.of("127.0.0.1", "localhost").contains(uri.getHost())) {
-            throw new IllegalArgumentException("This QA suite only supports a local test backend");
-        }
-        driver.get(swaggerUrl);
+        var swaggerUri = SwaggerQaEnvironment.swaggerUri();
+        driver.get(swaggerUri.toString());
+        SwaggerQaEnvironment.requireExpectedPage(swaggerUri, driver.getCurrentUrl());
 
         wait.until(d ->
                 !d.findElements(
@@ -581,7 +579,7 @@ public class SwaggerUnverifiedAccessTest {
     private String organization() {
         Map<String, Object> p = new java.util.LinkedHashMap<>();
         p.put("organization_type", accountType);
-        p.put("name", "MEAL215 verification " + accountType);
+        p.put("name", "MEAL91 verification " + accountType);
         p.put("registration_number", "QA215-" + UUID.randomUUID());
         p.put("contact_email", testEmail);
         p.put("address_line", "123 QA Test Road");
@@ -642,7 +640,7 @@ public class SwaggerUnverifiedAccessTest {
     private String donationBody() {
         java.time.OffsetDateTime now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
         return json.toJson(Map.of(
-                "title", "MEAL215 QA draft", "category", "prepared_meal",
+                "title", "MEAL91 QA draft", "category", "prepared_meal",
                 "total_quantity", "5", "quantity_unit", "portions",
                 "available_from", now.toString(),
                 "pickup_deadline", now.plusHours(4).toString(),
