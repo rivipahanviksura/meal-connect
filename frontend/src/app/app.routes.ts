@@ -18,6 +18,7 @@ export const routes: Routes = [
       import('./features/home/home').then(m => m.Home),
   },
   {
+
     path: 'login',
     title: 'Login | Meal Connect',
     loadComponent: () =>
@@ -203,6 +204,27 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./shared/unauthorized/unauthorized')
         .then(m => m.Unauthorized),
+  },
+
+{
+    path: 'organization-feedback',
+    title: 'Organization Feedback | Meal Connect',
+    canActivate: [
+      navigationAccessGuard(['business_staff', 'ngo_staff']),
+    ],
+    loadComponent: () =>
+      import('./features/organization-feedback/organization-feedback').then(
+        (m) => m.OrganizationFeedback
+      ),
+  },
+  {
+    path: 'admin/organization-verification/:id',
+    title: 'Organization Verification Decision | Meal Connect',
+    canActivate: [navigationAccessGuard(['admin'])],
+    loadComponent: () =>
+      import('./features/organization-decision/organization-decision').then(
+        (m) => m.OrganizationDecision
+      ),
   },
 
   // Fallback

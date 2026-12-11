@@ -21,8 +21,10 @@ import { RegistrationApi } from '../services/registration-api';
 import { ApplicationResume, type SavedDraft } from '../services/application-resume';
 import { Router } from '@angular/router';
 import { AccountContextApiService } from '../../../core/services/account-context-api';
-import { NavigationSessionService } from '../../../core/services/navigation-session';
+
 import { ActionPermissionsService } from '../../../core/services/action-permissions';
+
+import { NavigationSessionService } from '../../../core/services/navigation-session';
 
 @Component({
   selector: 'app-login',
@@ -46,6 +48,8 @@ export class Login {
   private readonly navigationSession = inject(NavigationSessionService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly permissions = inject(ActionPermissionsService);
+
+  
 
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
@@ -103,7 +107,7 @@ export class Login {
       switchMap(({ data }) => {
         this.form.controls.password.reset();
 
-        return this.accountContextApi
+return this.accountContextApi
           .getAccountContext(data.access_token)
           .pipe(
             map(account => {
