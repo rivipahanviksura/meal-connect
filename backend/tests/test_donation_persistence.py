@@ -16,6 +16,7 @@ from app.db.models.organization import (
     VerificationStatus,
 )
 from app.db.models.donation import Donation, DonationStatus
+from app.db.models.status_history import StatusHistory
 from app.schemas.donation import DonationCreate
 from app.services.donation_service import create_donation
 
@@ -50,6 +51,7 @@ def db_session():
             User.__table__,
             Organization.__table__,
             Donation.__table__,
+            StatusHistory.__table__,
         ],
     )
 
@@ -152,3 +154,15 @@ def test_donation_has_initial_status_and_creation_timestamp(db_session):
     assert saved_donation.status == DonationStatus.draft
     assert saved_donation.created_at is not None
     assert saved_donation.allocated_quantity == Decimal("0.00")
+
+    history = db_session.scalar(
+        select(StatusHistory).where(
+            StatusHistory.entity_type == "donation",
+            StatusHistory.entity_id == created_donation.donation_id,
+        )
+    )
+    assert history is not None
+    assert history.old_status is None
+    assert history.new_status == DonationStatus.draft.value
+    assert history.changed_by_user_id == user.user_id
+    assert history.changed_at is not None

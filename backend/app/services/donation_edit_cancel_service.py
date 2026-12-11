@@ -9,8 +9,8 @@ from app.core.exception_handlers import APIException
 from app.db.models.donation import Donation, DonationStatus
 from app.db.models.donation_request import DonationRequest, RequestStatus
 from app.db.models.pickup import Pickup, PickupStatus
-from app.db.models.status_history import StatusHistory
 from app.schemas.donation_edit_cancel import DonationUpdate
+from app.services.status_history_service import record_status_change
 
 
 ACTIVE_REQUESTS = (RequestStatus.pending, RequestStatus.approved, RequestStatus.fulfilled)
@@ -124,16 +124,19 @@ def cancel_donation(db: Session, donation_id: int, organization_id: int,
             fail("Donation has an active pickup.")
 
         old_status = donation.status.value
+        now = datetime.now(timezone.utc)
         donation.status = DonationStatus.cancelled
-        donation.updated_at = datetime.now(timezone.utc)
-        db.add(StatusHistory(
+        donation.updated_at = now
+        record_status_change(
+            db,
             entity_type="donation",
             entity_id=donation.donation_id,
             old_status=old_status,
             new_status=DonationStatus.cancelled.value,
             changed_by_user_id=changed_by_user_id,
-            change_reason=reason,
-        ))
+            changed_at=now,
+            reason=reason,
+        )
         db.commit()
         db.refresh(donation)
         return donation
