@@ -1,0 +1,974 @@
+{
+  "info": {
+    "_postman_id": "b97cf3f4-ceea-4222-af54-597169f96dfb",
+    "name": "MEAL-172 \u2014 2 Approved-account checks (opt-in)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run only with existing approved synthetic Business and NGO accounts. Password values are local environment variables. Creates, edits and cancels one new DRAFT donation. This is not publication or request/pickup coverage. No records are deleted."
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const base = pm.environment.get('base_url');",
+          "if (!/^http:\\/\\/(localhost|127\\.0\\.0\\.1):[0-9]+$/.test(base || '')) {",
+          "  throw new Error('Set base_url to the local TEST backend, without a trailing slash.');",
+          "}",
+          "if (pm.environment.get('allow_test_writes') !== 'true') {",
+          "  throw new Error('Confirm backend uses meal_connect_test, then set allow_test_writes=true.');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Login existing approved business",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/login",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{approved_business_email}}\",\n  \"password\": \"{{approved_business_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_email')) throw new Error('Missing approved_business_email; run the preceding setup request.');",
+              "if (!pm.environment.get('approved_business_password')) throw new Error('Missing approved_business_password; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "if(pm.response.code===200)pm.environment.set('approved_business_token',pm.response.json().data.access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 Login existing approved ngo",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/login",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{approved_ngo_email}}\",\n  \"password\": \"{{approved_ngo_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_ngo_email')) throw new Error('Missing approved_ngo_email; run the preceding setup request.');",
+              "if (!pm.environment.get('approved_ngo_password')) throw new Error('Missing approved_ngo_password; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "if(pm.response.code===200)pm.environment.set('approved_ngo_token',pm.response.json().data.access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Reject missing title",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"category\": \"prepared_meal\",\n  \"total_quantity\": \"5\",\n  \"quantity_unit\": \"portions\",\n  \"available_from\": \"{{available_from}}\",\n  \"pickup_deadline\": \"{{pickup_deadline}}\",\n  \"pickup_address\": \"QA Road\",\n  \"pickup_city\": \"Kurunegala\",\n  \"status\": \"draft\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "pm.environment.set('available_from',new Date(Date.now()-60000).toISOString());",
+              "pm.environment.set('pickup_deadline',new Date(Date.now()+7200000).toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+              "pm.test('Error envelope: VALIDATION_ERROR', function () {",
+              " const error=pm.response.json().error;",
+              " pm.expect(error).to.be.an('object');",
+              " pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+              " pm.expect(error.message).to.be.a('string').and.not.empty;",
+              " pm.expect(error.fields).to.be.an('array');",
+              "});",
+              "pm.test('Validation errors do not echo sensitive input', function () {",
+              " const fields = pm.response.json().error.fields;",
+              " fields.forEach(function (f) { pm.expect(f).not.to.have.property('input'); });",
+              "});",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Reject zero quantity",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"MEAL172 QA {{run_id}}\",\n  \"category\": \"prepared_meal\",\n  \"total_quantity\": \"0\",\n  \"quantity_unit\": \"portions\",\n  \"available_from\": \"{{available_from}}\",\n  \"pickup_deadline\": \"{{pickup_deadline}}\",\n  \"pickup_address\": \"QA Road\",\n  \"pickup_city\": \"Kurunegala\",\n  \"status\": \"draft\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "pm.environment.set('available_from',new Date(Date.now()-60000).toISOString());",
+              "pm.environment.set('pickup_deadline',new Date(Date.now()+7200000).toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+              "pm.test('Error envelope: VALIDATION_ERROR', function () {",
+              " const error=pm.response.json().error;",
+              " pm.expect(error).to.be.an('object');",
+              " pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+              " pm.expect(error.message).to.be.a('string').and.not.empty;",
+              " pm.expect(error.fields).to.be.an('array');",
+              "});",
+              "pm.test('Validation errors do not echo sensitive input', function () {",
+              " const fields = pm.response.json().error.fields;",
+              " fields.forEach(function (f) { pm.expect(f).not.to.have.property('input'); });",
+              "});",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Reject negative quantity",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"MEAL172 QA {{run_id}}\",\n  \"category\": \"prepared_meal\",\n  \"total_quantity\": \"-1\",\n  \"quantity_unit\": \"portions\",\n  \"available_from\": \"{{available_from}}\",\n  \"pickup_deadline\": \"{{pickup_deadline}}\",\n  \"pickup_address\": \"QA Road\",\n  \"pickup_city\": \"Kurunegala\",\n  \"status\": \"draft\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "pm.environment.set('available_from',new Date(Date.now()-60000).toISOString());",
+              "pm.environment.set('pickup_deadline',new Date(Date.now()+7200000).toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+              "pm.test('Error envelope: VALIDATION_ERROR', function () {",
+              " const error=pm.response.json().error;",
+              " pm.expect(error).to.be.an('object');",
+              " pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+              " pm.expect(error.message).to.be.a('string').and.not.empty;",
+              " pm.expect(error.fields).to.be.an('array');",
+              "});",
+              "pm.test('Validation errors do not echo sensitive input', function () {",
+              " const fields = pm.response.json().error.fields;",
+              " fields.forEach(function (f) { pm.expect(f).not.to.have.property('input'); });",
+              "});",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Reject malformed deadline",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"MEAL172 QA {{run_id}}\",\n  \"category\": \"prepared_meal\",\n  \"total_quantity\": \"5\",\n  \"quantity_unit\": \"portions\",\n  \"available_from\": \"{{available_from}}\",\n  \"pickup_deadline\": \"not-a-date\",\n  \"pickup_address\": \"QA Road\",\n  \"pickup_city\": \"Kurunegala\",\n  \"status\": \"draft\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "pm.environment.set('available_from',new Date(Date.now()-60000).toISOString());",
+              "pm.environment.set('pickup_deadline',new Date(Date.now()+7200000).toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+              "pm.test('Error envelope: VALIDATION_ERROR', function () {",
+              " const error=pm.response.json().error;",
+              " pm.expect(error).to.be.an('object');",
+              " pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+              " pm.expect(error.message).to.be.a('string').and.not.empty;",
+              " pm.expect(error.fields).to.be.an('array');",
+              "});",
+              "pm.test('Validation errors do not echo sensitive input', function () {",
+              " const fields = pm.response.json().error.fields;",
+              " fields.forEach(function (f) { pm.expect(f).not.to.have.property('input'); });",
+              "});",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Create draft donation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"MEAL172 QA {{run_id}}\",\n  \"category\": \"prepared_meal\",\n  \"total_quantity\": \"5\",\n  \"quantity_unit\": \"portions\",\n  \"available_from\": \"{{available_from}}\",\n  \"pickup_deadline\": \"{{pickup_deadline}}\",\n  \"pickup_address\": \"QA Road\",\n  \"pickup_city\": \"Kurunegala\",\n  \"status\": \"draft\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "pm.environment.set('available_from',new Date(Date.now()-60000).toISOString());",
+              "pm.environment.set('pickup_deadline',new Date(Date.now()+7200000).toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "if(pm.response.code===201){pm.environment.set('donation_id',pm.response.json().data.donation_id);pm.test('Draft only',()=>pm.expect(pm.response.json().data.status).to.eql('draft'));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Owner reads draft",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations/{{donation_id}}",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "if (!pm.environment.get('donation_id')) throw new Error('Missing donation_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "pm.test('Requested record returned',()=>pm.expect(String(pm.response.json().data.donation_id)).to.eql(String(pm.environment.get('donation_id'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Edit own draft",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations/{{donation_id}}",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"MEAL172 edited QA draft\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "if (!pm.environment.get('donation_id')) throw new Error('Missing donation_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "pm.test('Title updated',()=>pm.expect(pm.response.json().data.title).to.eql('MEAL172 edited QA draft'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Approved NGO browse",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations?page=1&page_size=20",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_ngo_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_ngo_token')) throw new Error('Missing approved_ngo_token; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "pm.test('Paginated envelope',()=>{const d=pm.response.json();pm.expect(d.data).to.be.an('array');pm.expect(d.pagination.page).to.eql(1);});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Reject invalid page",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations?page=0",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_ngo_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_ngo_token')) throw new Error('Missing approved_ngo_token; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+              "pm.test('Error envelope: VALIDATION_ERROR', function () {",
+              " const error=pm.response.json().error;",
+              " pm.expect(error).to.be.an('object');",
+              " pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+              " pm.expect(error.message).to.be.a('string').and.not.empty;",
+              " pm.expect(error.fields).to.be.an('array');",
+              "});",
+              "pm.test('Validation errors do not echo sensitive input', function () {",
+              " const fields = pm.response.json().error.fields;",
+              " fields.forEach(function (f) { pm.expect(f).not.to.have.property('input'); });",
+              "});",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Reject invalid sort",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations?sort=wrong",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_ngo_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_ngo_token')) throw new Error('Missing approved_ngo_token; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+              "pm.test('Error envelope: VALIDATION_ERROR', function () {",
+              " const error=pm.response.json().error;",
+              " pm.expect(error).to.be.an('object');",
+              " pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+              " pm.expect(error.message).to.be.a('string').and.not.empty;",
+              " pm.expect(error.fields).to.be.an('array');",
+              "});",
+              "pm.test('Validation errors do not echo sensitive input', function () {",
+              " const fields = pm.response.json().error.fields;",
+              " fields.forEach(function (f) { pm.expect(f).not.to.have.property('input'); });",
+              "});",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Reject zero minimum quantity",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations?min_quantity=0",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_ngo_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_ngo_token')) throw new Error('Missing approved_ngo_token; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+              "pm.test('Error envelope: VALIDATION_ERROR', function () {",
+              " const error=pm.response.json().error;",
+              " pm.expect(error).to.be.an('object');",
+              " pm.expect(error.code).to.eql('VALIDATION_ERROR');",
+              " pm.expect(error.message).to.be.a('string').and.not.empty;",
+              " pm.expect(error.fields).to.be.an('array');",
+              "});",
+              "pm.test('Validation errors do not echo sensitive input', function () {",
+              " const fields = pm.response.json().error.fields;",
+              " fields.forEach(function (f) { pm.expect(f).not.to.have.property('input'); });",
+              "});",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Cancel own draft",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/donations/{{donation_id}}/cancel",
+        "description": "",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approved_business_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"MEAL172 synthetic QA cleanup\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('approved_business_token')) throw new Error('Missing approved_business_token; run the preceding setup request.');",
+              "if (!pm.environment.get('donation_id')) throw new Error('Missing donation_id; run the preceding setup request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "",
+              "pm.test('No password/hash disclosed in response', function () {",
+              "  const body = pm.response.text();",
+              "  ['qa_password','wrong_password','approved_business_password','approved_ngo_password','admin_password'].forEach(function (key) {",
+              "    const value = pm.environment.get(key);",
+              "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
+              "  });",
+              "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
+              "});",
+              "pm.test('Cancelled status',()=>pm.expect(pm.response.json().data.status).to.eql('cancelled'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
