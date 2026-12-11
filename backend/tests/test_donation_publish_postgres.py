@@ -31,6 +31,13 @@ from app.services.donation_browse_service import (
     browse_available_donations,
 )
 
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import get_current_organization, get_current_user
+from app.db.session import get_db
+from app.main import app
+
+
 @pytest.fixture
 def postgres_publish_db():
     assert settings.database_url is not None
@@ -468,3 +475,44 @@ def test_postgres_future_published_donation_visibility(
         data["donation_id"],
         pickup_deadline,
     )
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "payload"),
+    [
+        pytest.param("PATCH", "", {"total_quantity": 60}, id="patch"),
+        pytest.param("POST", "/cancel", {"reason": "Test cancellation"}, id="cancel"),
+    ],
+)
+def test_postgres_donation_mutation_rejects_other_organization(
+    postgres_publish_db, publish_test_data, monkeypatch, method, suffix, payload
+):
+    db = postgres_publish_db
+    data = publish_test_data
+    user = db.get(User, data["user_id"])
+    other_organization = db.get(Organization, data["other_id"])
+
+    def override_db():
+        yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_current_organization,
+        lambda: other_organization,
+    )
+
+    with TestClient(app) as client:
+        response = client.request(
+            method,
+            f"/api/v1/donations/{data['donation_id']}{suffix}",
+            json=payload,
+        )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+    db.expire_all()
+    persisted = db.get(Donation, data["donation_id"])
+    assert persisted.status == DonationStatus.draft
+    assert persisted.total_quantity == Decimal("50")
