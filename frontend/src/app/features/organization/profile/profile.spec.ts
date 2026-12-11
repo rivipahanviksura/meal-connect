@@ -1,0 +1,1595 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
+import { provideRouter } from '@angular/router';
+import { signal } from '@angular/core';
+import { of, throwError, Subject } from 'rxjs';
+import { vi } from 'vitest';
+
+import { Profile } from './profile';
+import { OrganizationProfileApi } from '../services/organization-profile-api';
+import { NavigationSessionService } from '../../../core/services/navigation-session';
+import { ActionPermissionsService } from '../../../core/services/action-permissions';
+
+import {
+  ApplicationStatus,
+  OrganizationApplication,
+  MyApplicationsResponse,
+  MAX_VERIFICATION_DOCUMENT_BYTES
+} from '../models/organization-profile';
+
+describe('MEAL-86 Organization Profile', () => {
+  let fixture: ComponentFixture<Profile>;
+  let component: Profile;
+
+  const token = signal<string | null>('test-token');
+
+  const profileApiMock = {
+    getMyProfile: vi.fn(),
+    uploadDocument: vi.fn(),
+    submitApplication: vi.fn(),
+    resubmitApplication: vi.fn()
+  };
+
+  const sessionMock = {
+    accessToken: token.asReadonly(),
+    setError: vi.fn(() => token.set(null)),
+    clear: vi.fn(),
+    expireSessionIfNeeded: vi.fn(() => false),
+    refreshAccountContext: vi.fn(() => of(true)),
+    isAuthenticated: vi.fn(() => token() !== null)
+  };
+
+  const permissionsMock = {
+    canViewOwnApplication: signal(true),
+    canUploadApplicationDocuments: signal(true),
+    canSubmitApplication: signal(true),
+    canResubmitApplication: signal(true)
+  };
+
+  function makeApplication(
+    status: ApplicationStatus
+  ): OrganizationApplication {
+    return {
+      application_id: 1,
+      organization_id: 1,
+      name: 'Demo Restaurant',
+      status,
+      review_note:
+        status === 'rejected'
+          ? 'Please upload a clearer document.'
+          : null,
+      documents: [],
+      draft_details:
+        status === 'draft'
+          ? {
+              organization_type: 'business',
+              business_subtype: 'restaurant',
+              name: 'Demo Restaurant',
+              contact_email: 'demo@example.com',
+              address_line: 'Main Street',
+              city: 'Colombo',
+              representative_name: 'Test User'
+            }
+          : null
+    };
+  }
+
+  function makeResponse(
+    applications: OrganizationApplication[]
+  ): MyApplicationsResponse {
+    return {
+      data: applications,
+      pagination: {
+        page: 1,
+        page_size: 20,
+        total_items: applications.length,
+        total_pages: applications.length ? 1 : 0
+      }
+    };
+  }
+
+  function setApplicationStatus(
+    status: ApplicationStatus
+  ): void {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([makeApplication(status)]))
+    );
+  }
+
+  function render(): void {
+    fixture = TestBed.createComponent(Profile);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  function pageText(): string {
+    return (fixture.nativeElement as HTMLElement)
+      .textContent ?? '';
+  }
+
+  function selectFile(file: File | null): void {
+    const input = document.createElement('input');
+
+    input.type = 'file';
+
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: file ? [file] : []
+    });
+
+    input.addEventListener('change', event => {
+      component.onFileSelected(event);
+    });
+
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+
+  function selectDocumentType(value: string): void {
+    const select = document.createElement('select');
+    const option = document.createElement('option');
+
+    option.value = value;
+    select.appendChild(option);
+    select.value = value;
+
+    select.addEventListener('change', event => {
+      component.onDocumentTypeChange(event);
+    });
+
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+
+  function makeValidFile(): File {
+    return new File(
+      ['%PDF-1.4 test document'],
+      'registration.pdf',
+      { type: 'application/pdf' }
+    );
+  }
+
+  function makeApiError(
+    status: number,
+    code: string,
+    message: string
+  ): HttpErrorResponse {
+    return new HttpErrorResponse({
+      status,
+      error: {
+        error: {
+          code,
+          message,
+          fields: []
+        }
+      }
+    });
+  }
+
+  beforeEach(async () => {
+    token.set('test-token');
+    vi.resetAllMocks();
+    sessionMock.setError.mockImplementation(() => token.set(null));
+
+    sessionMock.expireSessionIfNeeded.mockReturnValue(false);
+    sessionMock.refreshAccountContext.mockReturnValue(of(true));
+
+    permissionsMock.canViewOwnApplication.set(true);
+    permissionsMock.canUploadApplicationDocuments.set(true);
+    permissionsMock.canSubmitApplication.set(true);
+    permissionsMock.canResubmitApplication.set(true);
+
+    sessionMock.isAuthenticated.mockImplementation(
+      () => token() !== null
+    );
+
+    sessionMock.clear.mockImplementation(
+      () => token.set(null)
+    );
+
+    setApplicationStatus('draft');
+
+    profileApiMock.uploadDocument.mockReturnValue(
+      of({
+        data: {
+          document_id: 10,
+          document_type: 'registration_certificate',
+          content_type: 'application/pdf',
+          file_size_bytes: 100
+        }
+      })
+    );
+
+    profileApiMock.submitApplication.mockReturnValue(
+      of({
+        data: {
+          status: 'pending_verification'
+        }
+      })
+    );
+
+    profileApiMock.resubmitApplication.mockReturnValue(
+      of({
+        data: {
+          status: 'pending_verification'
+        }
+      })
+    );
+
+    await TestBed.configureTestingModule({
+      imports: [Profile],
+      providers: [
+        provideRouter([]),
+        {
+          provide: OrganizationProfileApi,
+          useValue: profileApiMock
+        },
+        {
+          provide: ActionPermissionsService,
+          useValue: permissionsMock
+        },
+        {
+          provide: NavigationSessionService,
+          useValue: sessionMock
+        }
+      ]
+    }).compileComponents();
+  });
+
+  // Existing profile and status tests
+
+  it('should create the profile component', () => {
+    render();
+
+    expect(component).toBeTruthy();
+    expect(pageText()).toContain('Organization Profile');
+  });
+
+  it('should load the authenticated user profile', () => {
+    render();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledWith('test-token');
+
+    expect(pageText()).toContain('Demo Restaurant');
+    expect(pageText()).toContain('Colombo');
+    expect(pageText()).toContain('demo@example.com');
+  });
+
+  it('should display Draft status', () => {
+    render();
+
+    expect(component.statusLabel()).toBe('Draft');
+    expect(component.canEdit()).toBe(true);
+    expect(component.canSubmitDraft()).toBe(true);
+    expect(pageText()).toContain('Draft');
+  });
+
+  it('should display Pending Verification status', () => {
+    setApplicationStatus('pending_verification');
+
+    render();
+
+    expect(component.isPending()).toBe(true);
+    expect(component.canEdit()).toBe(false);
+    expect(pageText()).toContain('Pending Verification');
+    expect(pageText()).toContain('awaiting Admin verification');
+  });
+
+  it('should display Verified status', () => {
+    setApplicationStatus('verified');
+
+    render();
+
+    expect(component.isVerified()).toBe(true);
+    expect(component.canEdit()).toBe(false);
+    expect(pageText()).toContain('Verified / Approved');
+  });
+
+  it('should display Rejected status and admin feedback', () => {
+    setApplicationStatus('rejected');
+
+    render();
+
+    expect(component.canResubmit()).toBe(true);
+    expect(component.canEdit()).toBe(true);
+    expect(pageText()).toContain('Rejected / Changes Required');
+
+    expect(pageText()).toContain(
+      'Please upload a clearer document.'
+    );
+  });
+
+  it('should display Suspended status', () => {
+    setApplicationStatus('suspended');
+
+    render();
+
+    expect(component.isSuspended()).toBe(true);
+    expect(component.canEdit()).toBe(false);
+    expect(pageText()).toContain('Suspended');
+  });
+
+  it('should handle an empty application response', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([]))
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+
+    expect(pageText()).toContain(
+      'No organization application found'
+    );
+  });
+
+  it('should block profile loading without a session', () => {
+    token.set(null);
+
+    render();
+
+    expect(profileApiMock.getMyProfile)
+      .not.toHaveBeenCalled();
+
+    expect(pageText()).toContain(
+      'Your authentication session is unavailable'
+    );
+  });
+
+  it('should clear the session when the API returns 401', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      throwError(() => new HttpErrorResponse({
+        status: 401,
+        statusText: 'Unauthorized'
+      }))
+    );
+
+    render();
+
+    expect(sessionMock.clear).toHaveBeenCalled();
+    expect(pageText()).toContain('Your session has expired');
+  });
+
+  it('should show an unauthorized message for HTTP 403', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      throwError(() => new HttpErrorResponse({
+        status: 403,
+        statusText: 'Forbidden'
+      }))
+    );
+
+    render();
+
+    expect(pageText()).toContain(
+      'You are not authorized to access this organization profile'
+    );
+  });
+
+  it('should show the approved API error message', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      throwError(() => makeApiError(
+        500,
+        'INTERNAL_ERROR',
+        'Unable to load the application.'
+      ))
+    );
+
+    render();
+
+    expect(pageText()).toContain(
+      'Unable to load the application.'
+    );
+  });
+
+  // Loading state
+
+  it('should display the loading state while fetching the profile', () => {
+    const response = new Subject<MyApplicationsResponse>();
+
+    profileApiMock.getMyProfile.mockReturnValue(response);
+
+    render();
+
+    expect(component.loading()).toBe(true);
+
+    expect(pageText()).toContain(
+      'Loading your organization profile'
+    );
+
+    response.next(
+      makeResponse([makeApplication('draft')])
+    );
+    response.complete();
+
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(false);
+    expect(pageText()).toContain('Demo Restaurant');
+  });
+
+  // Document type selection
+
+  it('should allow selecting a supported document type', () => {
+    render();
+
+    selectDocumentType('trade_licence');
+
+    expect(component.selectedDocumentType())
+      .toBe('trade_licence');
+  });
+
+  it('should ignore an unsupported document type', () => {
+    render();
+
+    selectDocumentType('invalid_document');
+
+    expect(component.selectedDocumentType())
+      .toBe('registration_certificate');
+  });
+
+  // Document file validation
+
+  it.each([
+    ['application/pdf', 'document.pdf'],
+    ['image/jpeg', 'document.jpg'],
+    ['image/png', 'document.png']
+  ])('should accept a supported file type %s', (type, name) => {
+    render();
+
+    const file = new File(
+      ['test document'],
+      name,
+      { type }
+    );
+
+    selectFile(file);
+
+    expect(component.selectedFile()).toBe(file);
+    expect(component.documentError()).toBe('');
+    expect(pageText()).toContain(name);
+  });
+
+  it('should reject an unsupported file type', () => {
+    render();
+
+    const file = new File(
+      ['test'],
+      'document.txt',
+      { type: 'text/plain' }
+    );
+
+    selectFile(file);
+
+    expect(component.selectedFile()).toBeNull();
+
+    expect(component.documentError()).toContain(
+      'Only PDF, JPEG and PNG files are allowed.'
+    );
+  });
+
+  it('should reject an empty document', () => {
+    render();
+
+    const file = new File(
+      [],
+      'empty.pdf',
+      { type: 'application/pdf' }
+    );
+
+    selectFile(file);
+
+    expect(component.selectedFile()).toBeNull();
+
+    expect(component.documentError()).toContain(
+      'Please select a file between 1 byte and 5 MiB.'
+    );
+  });
+
+  it('should reject a document larger than 5 MiB', () => {
+    render();
+
+    const file = new File(
+      [new Uint8Array(MAX_VERIFICATION_DOCUMENT_BYTES + 1)],
+      'large.pdf',
+      { type: 'application/pdf' }
+    );
+
+    selectFile(file);
+
+    expect(component.selectedFile()).toBeNull();
+
+    expect(component.documentError()).toContain(
+      'Please select a file between 1 byte and 5 MiB.'
+    );
+  });
+
+  it('should accept a document exactly 5 MiB in size', () => {
+    render();
+
+    const file = new File(
+      [new Uint8Array(MAX_VERIFICATION_DOCUMENT_BYTES)],
+      'maximum.pdf',
+      { type: 'application/pdf' }
+    );
+
+    selectFile(file);
+
+    expect(component.selectedFile()).toBe(file);
+    expect(component.documentError()).toBe('');
+  });
+
+  it('should clear the selected document when no file is provided', () => {
+    render();
+
+    selectFile(makeValidFile());
+    selectFile(null);
+
+    expect(component.selectedFile()).toBeNull();
+  });
+
+  // Document upload
+
+  it('should upload a valid verification document', () => {
+    render();
+
+    const file = makeValidFile();
+
+    selectFile(file);
+    component.uploadSelectedDocument();
+
+    fixture.detectChanges();
+
+    expect(profileApiMock.uploadDocument)
+      .toHaveBeenCalledWith(
+        1,
+        'test-token',
+        'registration_certificate',
+        file
+      );
+
+    expect(component.uploading()).toBe(false);
+    expect(component.selectedFile()).toBeNull();
+
+    expect(pageText()).toContain(
+      'Verification document uploaded successfully.'
+    );
+  });
+
+  it('should upload corrected evidence for a rejected application', () => {
+    setApplicationStatus('rejected');
+
+    render();
+
+    const file = makeValidFile();
+
+    selectDocumentType('registration_certificate');
+    selectFile(file);
+
+    component.uploadSelectedDocument();
+
+    expect(profileApiMock.uploadDocument)
+      .toHaveBeenCalledWith(
+        1,
+        'test-token',
+        'registration_certificate',
+        file
+      );
+
+    expect(component.canResubmit()).toBe(true);
+  });
+
+  it('should not upload without a selected file', () => {
+    render();
+
+    component.uploadSelectedDocument();
+
+    expect(profileApiMock.uploadDocument)
+      .not.toHaveBeenCalled();
+
+    expect(component.documentError()).toContain(
+      'Please select a verification document.'
+    );
+  });
+
+  it('should not upload without an authentication token', () => {
+    render();
+
+    selectFile(makeValidFile());
+    token.set(null);
+
+    component.uploadSelectedDocument();
+
+    expect(profileApiMock.uploadDocument)
+      .not.toHaveBeenCalled();
+
+    expect(component.documentError()).toContain(
+      'Your session is unavailable.'
+    );
+  });
+
+  it('should prevent duplicate uploads while uploading', () => {
+    const upload = new Subject<unknown>();
+
+    profileApiMock.uploadDocument.mockReturnValue(upload);
+
+    render();
+
+    selectFile(makeValidFile());
+
+    component.uploadSelectedDocument();
+    component.uploadSelectedDocument();
+
+    expect(component.uploading()).toBe(true);
+
+    expect(profileApiMock.uploadDocument)
+      .toHaveBeenCalledTimes(1);
+
+    upload.next({ data: {} });
+    upload.complete();
+
+    expect(component.uploading()).toBe(false);
+  });
+
+  it('should display an upload validation error', () => {
+    profileApiMock.uploadDocument.mockReturnValue(
+      throwError(() => makeApiError(
+        422,
+        'VALIDATION_ERROR',
+        'Invalid document content.'
+      ))
+    );
+
+    render();
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+
+    fixture.detectChanges();
+
+    expect(component.uploading()).toBe(false);
+
+    expect(pageText()).toContain(
+      'Invalid document content.'
+    );
+  });
+
+  it('should handle an unauthorized document upload', () => {
+    profileApiMock.uploadDocument.mockReturnValue(
+      throwError(() => makeApiError(
+        403,
+        'FORBIDDEN',
+        'Access denied.'
+      ))
+    );
+
+    render();
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+
+    expect(component.documentError()).toContain(
+      'You are not authorized to upload documents.'
+    );
+  });
+
+  it('should clear the session after an upload returns 401', () => {
+    profileApiMock.uploadDocument.mockReturnValue(
+      throwError(() => makeApiError(
+        401,
+        'UNAUTHORIZED',
+        'Session expired.'
+      ))
+    );
+
+    render();
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+
+    expect(sessionMock.clear).toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+    expect(component.selectedFile()).toBeNull();
+
+    expect(component.errorMessage()).toContain(
+      'Your session has expired.'
+    );
+  });
+
+  it('should reload the profile after an upload state conflict', () => {
+    profileApiMock.uploadDocument.mockReturnValue(
+      throwError(() => makeApiError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'Application state changed.'
+      ))
+    );
+
+    render();
+
+    selectFile(makeValidFile());
+
+    setApplicationStatus('pending_verification');
+
+    component.uploadSelectedDocument();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(2);
+
+    expect(component.isPending()).toBe(true);
+    expect(component.selectedFile()).toBeNull();
+  });
+
+  // Draft submission
+
+  it('should submit a draft and display Pending Verification', () => {
+    render();
+
+    setApplicationStatus('pending_verification');
+
+    component.submitDraft();
+
+    fixture.detectChanges();
+
+    expect(profileApiMock.submitApplication)
+      .toHaveBeenCalledWith(1, 'test-token');
+
+    expect(profileApiMock.resubmitApplication)
+      .not.toHaveBeenCalled();
+
+    expect(component.isPending()).toBe(true);
+    expect(component.canEdit()).toBe(false);
+    expect(component.submitting()).toBe(false);
+
+    expect(pageText()).toContain(
+      'Application submitted successfully.'
+    );
+  });
+
+  it('should prevent submission with an unuploaded selected file', () => {
+    render();
+
+    selectFile(makeValidFile());
+    component.submitDraft();
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+
+    expect(component.documentError()).toContain(
+      'Please upload the selected document before submitting.'
+    );
+  });
+
+  it('should prevent submission without an authentication token', () => {
+    render();
+
+    token.set(null);
+    component.submitDraft();
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+
+    expect(component.documentError()).toContain(
+      'Your session is unavailable.'
+    );
+  });
+
+  it('should prevent duplicate draft submissions', () => {
+    const submission = new Subject<{
+      data: {
+        status: 'pending_verification'
+      }
+    }>();
+
+    profileApiMock.submitApplication.mockReturnValue(
+      submission
+    );
+
+    render();
+
+    component.submitDraft();
+    component.submitDraft();
+
+    expect(component.submitting()).toBe(true);
+
+    expect(profileApiMock.submitApplication)
+      .toHaveBeenCalledTimes(1);
+
+    setApplicationStatus('pending_verification');
+
+    submission.next({
+      data: {
+        status: 'pending_verification'
+      }
+    });
+
+    submission.complete();
+
+    expect(component.submitting()).toBe(false);
+    expect(component.isPending()).toBe(true);
+  });
+
+  it('should display a backend submission validation error', () => {
+    profileApiMock.submitApplication.mockReturnValue(
+      throwError(() => makeApiError(
+        422,
+        'VALIDATION_ERROR',
+        'Required verification documents are missing.'
+      ))
+    );
+
+    render();
+
+    component.submitDraft();
+
+    fixture.detectChanges();
+
+    expect(component.submitting()).toBe(false);
+    expect(component.canSubmitDraft()).toBe(true);
+
+    expect(pageText()).toContain(
+      'Required verification documents are missing.'
+    );
+  });
+
+  // Rejected application resubmission
+
+  it('should resubmit a rejected application successfully', () => {
+    setApplicationStatus('rejected');
+
+    render();
+
+    setApplicationStatus('pending_verification');
+
+    component.resubmitRejected();
+
+    fixture.detectChanges();
+
+    expect(profileApiMock.resubmitApplication)
+      .toHaveBeenCalledWith(1, 'test-token');
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+
+    expect(component.isPending()).toBe(true);
+    expect(component.canResubmit()).toBe(false);
+
+    expect(pageText()).toContain(
+      'Application resubmitted successfully.'
+    );
+  });
+
+  it('should display a resubmission validation error', () => {
+    setApplicationStatus('rejected');
+
+    profileApiMock.resubmitApplication.mockReturnValue(
+      throwError(() => makeApiError(
+        422,
+        'VALIDATION_ERROR',
+        'Corrected verification evidence is required.'
+      ))
+    );
+
+    render();
+
+    component.resubmitRejected();
+
+    fixture.detectChanges();
+
+    expect(component.canResubmit()).toBe(true);
+    expect(component.submitting()).toBe(false);
+
+    expect(pageText()).toContain(
+      'Corrected verification evidence is required.'
+    );
+  });
+
+  it('should prevent draft submission for a rejected application', () => {
+    setApplicationStatus('rejected');
+
+    render();
+
+    component.submitDraft();
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  it('should prevent resubmission for a draft application', () => {
+    render();
+
+    component.resubmitRejected();
+
+    expect(profileApiMock.resubmitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  // Submission authorization and state conflicts
+
+  it('should handle a forbidden submission', () => {
+    profileApiMock.submitApplication.mockReturnValue(
+      throwError(() => makeApiError(
+        403,
+        'FORBIDDEN',
+        'Access denied.'
+      ))
+    );
+
+    render();
+
+    component.submitDraft();
+
+    expect(component.documentError()).toContain(
+      'You are not authorized to submit this application.'
+    );
+  });
+
+  it('should clear the session after submission returns 401', () => {
+    profileApiMock.submitApplication.mockReturnValue(
+      throwError(() => makeApiError(
+        401,
+        'UNAUTHORIZED',
+        'Session expired.'
+      ))
+    );
+
+    render();
+
+    component.submitDraft();
+
+    expect(sessionMock.clear).toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+
+    expect(component.errorMessage()).toContain(
+      'Your session has expired.'
+    );
+  });
+
+  it('should refresh the profile after a submission state conflict', () => {
+    profileApiMock.submitApplication.mockReturnValue(
+      throwError(() => makeApiError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'Application state changed.'
+      ))
+    );
+
+    render();
+
+    setApplicationStatus('pending_verification');
+
+    component.submitDraft();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(2);
+
+    expect(component.isPending()).toBe(true);
+    expect(component.submitting()).toBe(false);
+  });
+
+  // Restricted application states
+
+  const restrictedStatuses: ApplicationStatus[] = [
+    'pending_verification',
+    'verified',
+    'suspended'
+  ];
+
+  it.each(restrictedStatuses)(
+    'should prevent document and submission actions for %s',
+    status => {
+      setApplicationStatus(status);
+
+      render();
+
+      selectFile(makeValidFile());
+
+      component.uploadSelectedDocument();
+      component.submitDraft();
+      component.resubmitRejected();
+
+      expect(component.canEdit()).toBe(false);
+      expect(component.selectedFile()).toBeNull();
+
+      expect(profileApiMock.uploadDocument)
+        .not.toHaveBeenCalled();
+
+      expect(profileApiMock.submitApplication)
+        .not.toHaveBeenCalled();
+
+      expect(profileApiMock.resubmitApplication)
+        .not.toHaveBeenCalled();
+
+      const element = fixture.nativeElement as HTMLElement;
+
+      expect(
+        element.querySelector('#verification-document-file')
+      ).toBeNull();
+
+      expect(pageText()).not.toContain('Submit Application');
+      expect(pageText()).not.toContain('Resubmit Application');
+    }
+  );
+
+  // Template controls
+
+  it('should display draft upload and submission controls', () => {
+    render();
+
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(
+      element.querySelector('#verification-document-type')
+    ).not.toBeNull();
+
+    expect(
+      element.querySelector('#verification-document-file')
+    ).not.toBeNull();
+
+    expect(pageText()).toContain('Upload Document');
+    expect(pageText()).toContain('Submit Application');
+    expect(pageText()).not.toContain('Resubmit Application');
+  });
+
+  it('should display rejected correction and resubmission controls', () => {
+    setApplicationStatus('rejected');
+
+    render();
+
+    expect(pageText()).toContain('Admin Feedback');
+
+    expect(pageText()).toContain(
+      'Upload Corrected Document'
+    );
+
+    expect(pageText()).toContain(
+      'Resubmit Application'
+    );
+  });
+
+  it('should disable the upload button until a file is selected', () => {
+    render();
+
+    const element = fixture.nativeElement as HTMLElement;
+
+    const button = element.querySelector(
+      '.document-form .form-actions button'
+    ) as HTMLButtonElement;
+
+    expect(button).not.toBeNull();
+    expect(button.disabled).toBe(true);
+
+    selectFile(makeValidFile());
+
+    expect(button.disabled).toBe(false);
+  });
+
+  // MEAL-86 shared-session security tests
+
+  it('blocks profile loading without view permission', () => {
+    permissionsMock.canViewOwnApplication.set(false);
+
+    render();
+
+    expect(profileApiMock.getMyProfile)
+      .not.toHaveBeenCalled();
+
+    expect(component.application()).toBeNull();
+  });
+
+  it('blocks uploads when shared upload permission is denied', () => {
+    render();
+
+    permissionsMock.canUploadApplicationDocuments.set(false);
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+
+    expect(component.canEdit()).toBe(false);
+
+    expect(profileApiMock.uploadDocument)
+      .not.toHaveBeenCalled();
+  });
+
+  it('blocks submission when shared submit permission is denied', () => {
+    render();
+
+    permissionsMock.canSubmitApplication.set(false);
+
+    component.submitDraft();
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  it('blocks resubmission when shared permission is denied', () => {
+    setApplicationStatus('rejected');
+
+    render();
+
+    permissionsMock.canResubmitApplication.set(false);
+
+    component.resubmitRejected();
+
+    expect(profileApiMock.resubmitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  it('clears profile data after logout', () => {
+    render();
+
+    selectFile(makeValidFile());
+
+    token.set(null);
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+    expect(component.selectedFile()).toBeNull();
+  });
+
+  it('clears previous profile data when the token changes', () => {
+    render();
+
+    selectFile(makeValidFile());
+
+    token.set('different-account-token');
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+    expect(component.selectedFile()).toBeNull();
+
+    component.uploadSelectedDocument();
+    component.submitDraft();
+
+    expect(profileApiMock.uploadDocument)
+      .not.toHaveBeenCalled();
+
+    expect(profileApiMock.submitApplication)
+      .not.toHaveBeenCalled();
+  });
+
+  it('ignores a profile response from an old session', () => {
+    const response = new Subject<MyApplicationsResponse>();
+
+    profileApiMock.getMyProfile.mockReturnValue(response);
+
+    render();
+
+    token.set('new-session-token');
+
+    response.next(
+      makeResponse([makeApplication('draft')])
+    );
+
+    response.complete();
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+  });
+
+  it('does not clear a new session when an old upload returns 401', () => {
+    const upload = new Subject<unknown>();
+
+    profileApiMock.uploadDocument.mockReturnValue(upload);
+
+    render();
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+
+    token.set('new-session-token');
+
+    upload.error(
+      makeApiError(401, 'UNAUTHORIZED', 'Expired session.')
+    );
+
+    fixture.detectChanges();
+
+    expect(token()).toBe('new-session-token');
+    expect(sessionMock.clear).not.toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+  });
+
+  it('fails closed on an unexpected submission status', () => {
+    profileApiMock.submitApplication.mockReturnValue(
+      of({
+        data: {
+          status: 'draft'
+        }
+      })
+    );
+
+    render();
+
+    component.submitDraft();
+
+    expect(sessionMock.setError).toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+
+    expect(sessionMock.refreshAccountContext)
+      .not.toHaveBeenCalled();
+  });
+
+  it('waits for account context refresh before reloading the profile', () => {
+    const refresh = new Subject<boolean>();
+
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+
+    render();
+
+    setApplicationStatus('pending_verification');
+
+    component.submitDraft();
+
+    expect(component.submitting()).toBe(true);
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(1);
+
+    refresh.next(true);
+    refresh.complete();
+
+    expect(component.submitting()).toBe(false);
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(2);
+
+    expect(component.isPending()).toBe(true);
+  });
+
+  it('does not reload the profile when account context refresh fails', () => {
+    sessionMock.refreshAccountContext.mockReturnValue(of(false));
+
+    render();
+
+    component.submitDraft();
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(1);
+  });
+
+
+  // Review regression: refresh account permissions before profile data.
+  it('refreshes permissions and shows correction actions after admin rejection', () => {
+    setApplicationStatus('pending_verification');
+    permissionsMock.canUploadApplicationDocuments.set(false);
+    permissionsMock.canSubmitApplication.set(false);
+    permissionsMock.canResubmitApplication.set(false);
+    render();
+
+    expect(component.isPending()).toBe(true);
+    expect(component.canEdit()).toBe(false);
+    expect(pageText()).not.toContain('Admin Feedback');
+
+    const refresh = new Subject<boolean>();
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+    setApplicationStatus('rejected');
+
+    const element = fixture.nativeElement as HTMLElement;
+    const button = element.querySelector('.page-header button') as HTMLButtonElement;
+    button.click();
+    fixture.detectChanges();
+
+    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(1);
+    expect(component.loading()).toBe(true);
+    expect(button.disabled).toBe(true);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
+
+    // Simulate the account context API updating shared permissions.
+    permissionsMock.canUploadApplicationDocuments.set(true);
+    permissionsMock.canResubmitApplication.set(true);
+    refresh.next(true);
+    refresh.complete();
+    fixture.detectChanges();
+
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(2);
+    expect(component.loading()).toBe(false);
+    expect(component.statusLabel()).toBe('Rejected / Changes Required');
+    expect(component.canEdit()).toBe(true);
+    expect(component.canResubmit()).toBe(true);
+    expect(component.canSubmitDraft()).toBe(false);
+    expect(pageText()).toContain('Admin Feedback');
+    expect(pageText()).toContain('Please upload a clearer document.');
+    expect(pageText()).toContain('Upload Corrected Document');
+    expect(pageText()).toContain('Resubmit Application');
+  });
+
+  it('fails closed when manual account context refresh fails', () => {
+    render();
+    selectFile(makeValidFile());
+    sessionMock.refreshAccountContext.mockReturnValue(of(false));
+
+    component.refreshProfile();
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(false);
+    expect(component.application()).toBeNull();
+    expect(component.selectedFile()).toBeNull();
+    expect(component.canEdit()).toBe(false);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
+    expect(pageText()).toContain('Unable to refresh your account permissions');
+  });
+
+  it('ignores manual refresh results from a previous login session', () => {
+    render();
+    const refresh = new Subject<boolean>();
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+
+    component.refreshProfile();
+    token.set('new-session-token');
+    refresh.next(false);
+    refresh.complete();
+    fixture.detectChanges();
+
+    expect(token()).toBe('new-session-token');
+    expect(sessionMock.clear).not.toHaveBeenCalled();
+    expect(sessionMock.setError).not.toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+    expect(component.loading()).toBe(false);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes account context when Try Again is clicked', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      throwError(() => makeApiError(500, 'INTERNAL_ERROR', 'Load failed.'))
+    );
+    render();
+    setApplicationStatus('draft');
+
+    const element = fixture.nativeElement as HTMLElement;
+    const retry = element.querySelector('.notice.error button') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    retry.click();
+    fixture.detectChanges();
+
+    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(1);
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(2);
+    expect(component.errorMessage()).toBeNull();
+    expect(component.application()?.status).toBe('draft');
+  });
+
+  // Review regression: never reuse a selected file under another document type.
+  it.each(['draft', 'rejected'] as ApplicationStatus[])(
+    'requires a new file after changing document type for %s', status => {
+      setApplicationStatus(status);
+      render();
+
+      const original = makeValidFile();
+      selectFile(original);
+      const element = fixture.nativeElement as HTMLElement;
+      const button = element.querySelector(
+        '.document-form .form-actions button'
+      ) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+
+      const select = element.querySelector(
+        '#verification-document-type'
+      ) as HTMLSelectElement;
+      select.value = 'trade_licence';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      expect(component.selectedDocumentType()).toBe('trade_licence');
+      expect(component.selectedFile()).toBeNull();
+      expect(pageText()).not.toContain(original.name);
+      expect(button.disabled).toBe(true);
+      button.click();
+      component.uploadSelectedDocument();
+      expect(profileApiMock.uploadDocument).not.toHaveBeenCalled();
+
+      const replacement = new File(['%PDF-1.4 licence'], 'licence.pdf', {
+        type: 'application/pdf'
+      });
+      selectFile(replacement);
+      expect(button.disabled).toBe(false);
+      button.click();
+      fixture.detectChanges();
+
+      expect(profileApiMock.uploadDocument).toHaveBeenCalledTimes(1);
+      expect(profileApiMock.uploadDocument).toHaveBeenCalledWith(
+        1, 'test-token', 'trade_licence', replacement
+      );
+    }
+  );
+
+
+  // Second review: persisted document metadata and upload refresh.
+
+  const existingDocument = {
+    document_id: 101,
+    document_type: 'registration_certificate' as const,
+    original_filename: 'original-registration.pdf',
+    content_type: 'application/pdf',
+    file_size_bytes: 2048
+  };
+
+  it.each([
+    'draft',
+    'pending_verification',
+    'rejected',
+    'verified',
+    'suspended'
+  ] as ApplicationStatus[])(
+    'displays persisted document metadata for %s', status => {
+      const application = {
+        ...makeApplication(status),
+        documents: [existingDocument]
+      };
+
+      profileApiMock.getMyProfile.mockReturnValue(
+        of(makeResponse([application]))
+      );
+
+      render();
+
+      const element = fixture.nativeElement as HTMLElement;
+      const documentCard = element.querySelector(
+        '.uploaded-document'
+      );
+
+      expect(documentCard).not.toBeNull();
+
+      const text = documentCard?.textContent ?? '';
+
+      expect(text).toContain('Registration Certificate');
+      expect(text).toContain('101');
+      expect(text).toContain('original-registration.pdf');
+      expect(text).toContain('application/pdf');
+      expect(text).toContain('2.0 KiB');
+    }
+  );
+
+  it('displays an empty document metadata state', () => {
+    render();
+
+    expect(pageText()).toContain(
+      'No verification documents are currently available.'
+    );
+
+    expect(
+      fixture.nativeElement.querySelectorAll('.uploaded-document').length
+    ).toBe(0);
+  });
+
+  it('reloads persisted metadata after a successful upload', () => {
+    render();
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('draft'),
+        documents: [existingDocument]
+      }]))
+    );
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+    fixture.detectChanges();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(2);
+
+    expect(component.uploadedDocuments())
+      .toEqual([existingDocument]);
+
+    expect(pageText()).toContain(
+      'original-registration.pdf'
+    );
+  });
+
+  it('replaces old metadata after a corrected document upload', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('rejected'),
+        documents: [existingDocument]
+      }]))
+    );
+
+    render();
+
+    const replacement = {
+      ...existingDocument,
+      document_id: 102,
+      original_filename: 'corrected-registration.pdf',
+      file_size_bytes: 4096
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('rejected'),
+        documents: [replacement]
+      }]))
+    );
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+    fixture.detectChanges();
+
+    expect(component.uploadedDocuments())
+      .toEqual([replacement]);
+
+    expect(pageText()).toContain('corrected-registration.pdf');
+    expect(pageText()).not.toContain('original-registration.pdf');
+    expect(pageText()).toContain('4.0 KiB');
+  });
+
+  it('does not refresh metadata after a failed upload', () => {
+    render();
+
+    profileApiMock.uploadDocument.mockReturnValue(
+      throwError(() => makeApiError(
+        422,
+        'VALIDATION_ERROR',
+        'Invalid document.'
+      ))
+    );
+
+    selectFile(makeValidFile());
+    component.uploadSelectedDocument();
+    fixture.detectChanges();
+
+    expect(profileApiMock.getMyProfile)
+      .toHaveBeenCalledTimes(1);
+
+    expect(component.documentError())
+      .toContain('Invalid document.');
+  });
+
+  it('does not expose private document storage information', () => {
+    const privateDocument = {
+      ...existingDocument,
+      storage_key: 'private-storage-key-test',
+      storage_path: '/private/document.pdf',
+      public_url: 'https://example.com/private-test.pdf'
+    };
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('verified'),
+        documents: [privateDocument]
+      }]))
+    );
+
+    render();
+
+    const html = fixture.nativeElement.innerHTML;
+
+    expect(html).toContain('original-registration.pdf');
+    expect(html).not.toContain('private-storage-key-test');
+    expect(html).not.toContain('/private/document.pdf');
+    expect(html).not.toContain(
+      'https://example.com/private-test.pdf'
+    );
+  });
+
+  it('clears document metadata when the login session changes', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('draft'),
+        documents: [existingDocument]
+      }]))
+    );
+
+    render();
+
+    expect(pageText()).toContain('original-registration.pdf');
+
+    token.set('different-session-token');
+    fixture.detectChanges();
+
+    expect(component.uploadedDocuments()).toEqual([]);
+    expect(pageText()).not.toContain('original-registration.pdf');
+  });
+
+  it('formats document sizes correctly', () => {
+    render();
+
+    expect(component.formatDocumentSize(512)).toBe('512 B');
+    expect(component.formatDocumentSize(1024)).toBe('1.0 KiB');
+    expect(component.formatDocumentSize(1048576)).toBe('1.00 MiB');
+    expect(component.formatDocumentSize(5242880)).toBe('5.00 MiB');
+  });
+
+});

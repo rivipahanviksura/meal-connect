@@ -171,7 +171,9 @@ export const routes: Routes = [
         'application-view'
       ),
     ],
-    loadComponent: unavailableFeature,
+    loadComponent: () =>
+      import('./features/organization/profile/profile')
+        .then(m => m.Profile),
   },
   {
     path: 'organization/verification',
