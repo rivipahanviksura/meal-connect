@@ -1,6 +1,5 @@
 
 import { Injectable, computed, signal, inject } from '@angular/core';
-
 import type {
   NavigationAccount,
   NavigationSession,
