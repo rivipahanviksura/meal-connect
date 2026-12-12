@@ -29,9 +29,16 @@ def update_donation_endpoint(
     donation_id: int,
     data: DonationUpdate,
     organization: Organization = Depends(get_business_organization),
+    current_user: User = Depends(require_roles(UserRole.business_staff)),
     db: Session = Depends(get_db),
 ):
-    donation = edit_donation(db, donation_id, organization.organization_id, data)
+    donation = edit_donation(
+        db,
+        donation_id,
+        organization.organization_id,
+        data,
+        changed_by_user_id=current_user.user_id,
+    )
     return {"data": donation}
 
 

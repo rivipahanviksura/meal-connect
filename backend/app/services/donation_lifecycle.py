@@ -9,6 +9,7 @@ from app.db.models.donation import Donation, DonationStatus
 from app.db.models.donation_request import DonationRequest, RequestStatus
 from app.db.models.pickup import Pickup
 from app.db.models.status_history import StatusHistory
+from app.services.donation_listing_audit import record_listing_update
 from app.schemas.donation import DonationCreate, DonationUpdate
 
 
@@ -46,6 +47,8 @@ def update_donation(
     donation_id: int,
     organization_id: int,
     update: DonationUpdate,
+    *,
+    changed_by_user_id: int,
 ) -> Donation:
     try:
         donation = _lock_owned_donation(db, donation_id, organization_id)
@@ -91,9 +94,24 @@ def update_donation(
         ):
             raise APIException(409, "DONATION_EXPIRED", "An expired donation cannot be edited.")
 
-        for field in changes:
+        changed_fields = [
+            field for field in changes
+            if getattr(donation, field) != getattr(validated, field)
+        ]
+
+        for field in changed_fields:
             setattr(donation, field, getattr(validated, field))
-        donation.updated_at = now
+
+        if changed_fields:
+            donation.updated_at = now
+            record_listing_update(
+                db,
+                donation,
+                changed_by_user_id=changed_by_user_id,
+                changed_fields=changed_fields,
+                changed_at=now,
+            )
+
         db.commit()
     except Exception:
         db.rollback()
@@ -157,6 +175,7 @@ def cancel_donation(
                 new_status=DonationStatus.cancelled.value,
                 changed_by_user_id=user_id,
                 change_reason=reason,
+                changed_at=now,
             )
         )
         donation.status = DonationStatus.cancelled

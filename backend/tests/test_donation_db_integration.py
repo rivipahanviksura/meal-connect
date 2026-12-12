@@ -126,6 +126,7 @@ def test_real_database_donation_ownership():
                         data=DonationUpdate(
                             title="Unauthorized Edit"
                         ),
+                        changed_by_user_id=actor_user_id,
                     )
 
                 assert error.value.status_code == 404
@@ -149,6 +150,7 @@ def test_real_database_donation_ownership():
                     data=DonationUpdate(
                         title="Updated Rice Packets"
                     ),
+                    changed_by_user_id=actor_user_id,
                 )
 
                 assert updated.title == "Updated Rice Packets"
