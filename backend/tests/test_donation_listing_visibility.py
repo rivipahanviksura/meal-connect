@@ -302,3 +302,19 @@ def test_http_api_enforces_verified_ngo_and_keeps_response_envelope(db, client):
     forbidden = client.get("/api/v1/donations", headers=_auth_header())
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "FORBIDDEN"
+
+
+
+@pytest.mark.parametrize("reason", ["invited", "pending", "suspended", "disabled"])
+def test_donation_browse_rejects_ineligible_ngos(db, client, reason):
+    _add_ngo(db)
+    if reason == "invited":
+        db.get(OrganizationMembership, 1).member_status = MemberStatus.invited
+    elif reason in {"pending", "suspended"}:
+        db.get(Organization, 1).verification_status = VerificationStatus(reason)
+    else:
+        db.get(User, 1).account_status = AccountStatus.disabled
+    db.commit()
+
+    response = client.get("/api/v1/donations", headers=_auth_header())
+    assert response.status_code == 403
