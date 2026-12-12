@@ -10,6 +10,7 @@ from app.db.models.donation import Donation, DonationStatus
 from app.db.models.donation_request import DonationRequest, RequestStatus
 from app.db.models.pickup import Pickup, PickupStatus
 from app.db.models.status_history import StatusHistory
+from app.services.donation_listing_audit import record_listing_update
 from app.schemas.donation_edit_cancel import DonationUpdate
 
 
@@ -69,7 +70,8 @@ def aware_utc(value: datetime) -> datetime:
 
 
 def edit_donation(db: Session, donation_id: int, organization_id: int,
-                  data: DonationUpdate) -> Donation:
+                  data: DonationUpdate, *,
+                  changed_by_user_id: int) -> Donation:
     try:
         donation = get_locked_donation(db, donation_id, organization_id)
         if donation.status not in (DonationStatus.draft, DonationStatus.available):
@@ -99,9 +101,25 @@ def edit_donation(db: Session, donation_id: int, organization_id: int,
             fail("An available donation must have a future pickup deadline.",
                  code="DONATION_EXPIRED")
 
-        for name, value in changes.items():
-            setattr(donation, name, value)
-        donation.updated_at = datetime.now(timezone.utc)
+        changed_fields = [
+            name for name, value in changes.items()
+            if getattr(donation, name) != value
+        ]
+
+        for name in changed_fields:
+            setattr(donation, name, changes[name])
+
+        if changed_fields:
+            now = datetime.now(timezone.utc)
+            donation.updated_at = now
+            record_listing_update(
+                db,
+                donation,
+                changed_by_user_id=changed_by_user_id,
+                changed_fields=changed_fields,
+                changed_at=now,
+            )
+
         db.commit()
         db.refresh(donation)
         return donation
@@ -125,7 +143,8 @@ def cancel_donation(db: Session, donation_id: int, organization_id: int,
 
         old_status = donation.status.value
         donation.status = DonationStatus.cancelled
-        donation.updated_at = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
+        donation.updated_at = now
         db.add(StatusHistory(
             entity_type="donation",
             entity_id=donation.donation_id,
@@ -133,6 +152,7 @@ def cancel_donation(db: Session, donation_id: int, organization_id: int,
             new_status=DonationStatus.cancelled.value,
             changed_by_user_id=changed_by_user_id,
             change_reason=reason,
+            changed_at=now,
         ))
         db.commit()
         db.refresh(donation)
