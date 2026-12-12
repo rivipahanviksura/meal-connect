@@ -46,6 +46,14 @@ export class DonationDetailComponent implements OnInit {
     return ['/'];
   });
 
+  readonly listingsLabel = computed<string>(() => {
+    const role = this.sessionService.account()?.role;
+    if (role === 'business_staff' || role === 'ngo_staff') {
+      return 'Back to Listings';
+    }
+    return 'Back to Home (Fallback)';
+  });
+
   readonly isExpiredDeadline = computed(() => {
     const current = this.donation();
     if (!current?.pickup_deadline) {

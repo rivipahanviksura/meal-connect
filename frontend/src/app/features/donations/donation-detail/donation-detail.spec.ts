@@ -245,4 +245,48 @@ describe('DonationDetailComponent', () => {
 
     expect(String(result)).toContain('/login');
   });
+
+  it('should render pickup_deadline, available_from, and prepared_at in Sri Lanka time (Asia/Colombo)', () => {
+    fixture.detectChanges();
+
+    const req = httpMock.expectOne('/api/v1/donations/42');
+    req.flush({
+      data: {
+        ...sampleApiDonation,
+        prepared_at: '2026-12-04T08:00:00Z',
+        available_from: '2026-12-04T09:00:00Z',
+        pickup_deadline: '2099-12-04T18:00:00Z',
+      },
+    });
+    fixture.detectChanges();
+
+    const compiled: HTMLElement = fixture.nativeElement;
+    const normalizedText = (compiled.textContent ?? '').replace(/\s+/g, ' ');
+
+    expect(normalizedText).toContain('11:30:00 PM');
+    expect(normalizedText).not.toContain('6:00:00 PM');
+    expect(normalizedText).toContain('2:30:00 PM');
+    expect(normalizedText).toContain('1:30:00 PM');
+  });
+
+  it('should resolve Back to Listings route and label for NGO, Restaurant, and fallback roles', () => {
+    sessionService.establishSession(sampleAccount, 'ngo-token', 3600);
+    fixture.detectChanges();
+    const req1 = httpMock.expectOne('/api/v1/donations/42');
+    req1.flush({ data: sampleApiDonation });
+    expect(component.listingsRoute()).toEqual(['/ngo/donations']);
+    expect(component.listingsLabel()).toBe('Back to Listings');
+
+    sessionService.establishSession(
+      { ...sampleAccount, role: 'business_staff', organizationType: 'restaurant' },
+      'biz-token',
+      3600
+    );
+    expect(component.listingsRoute()).toEqual(['/restaurant/donations']);
+    expect(component.listingsLabel()).toBe('Back to Listings');
+
+    sessionService.setAnonymous();
+    expect(component.listingsRoute()).toEqual(['/']);
+    expect(component.listingsLabel()).toBe('Back to Home (Fallback)');
+  });
 });

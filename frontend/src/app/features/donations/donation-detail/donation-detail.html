@@ -1,7 +1,7 @@
 <div class="detail-container">
   <nav class="top-nav" aria-label="Donation detail navigation">
-    <a [routerLink]="listingsRoute()" class="back-link" aria-label="Back to donation listings">
-      ← Back to Listings
+    <a [routerLink]="listingsRoute()" class="back-link" [attr.aria-label]="listingsLabel()">
+      ← {{ listingsLabel() }}
     </a>
   </nav>
 
@@ -20,7 +20,7 @@
         <button type="button" (click)="retryLoad()" class="btn-secondary">
           Retry
         </button>
-        <a [routerLink]="listingsRoute()" class="btn-primary">Back to Listings</a>
+        <a [routerLink]="listingsRoute()" class="btn-primary">{{ listingsLabel() }}</a>
       </div>
     </section>
   }
@@ -37,7 +37,7 @@
         </div>
         <div class="deadline-box">
           <span class="meta-label">Pickup Deadline</span>
-          <strong>{{ item.pickup_deadline | date:'medium' }}</strong>
+          <strong>{{ item.pickup_deadline | date:'medium':'Asia/Colombo' }}</strong>
         </div>
       </header>
 
@@ -65,10 +65,10 @@
         <div class="info-box">
           <h2>Pickup &amp; Schedule</h2>
           <p><strong>Address:</strong> {{ item.pickup_address }}, {{ item.pickup_city }}</p>
-          <p><strong>Available From:</strong> {{ item.available_from | date:'medium' }}</p>
-          <p><strong>Pickup Deadline:</strong> {{ item.pickup_deadline | date:'medium' }}</p>
+          <p><strong>Available From:</strong> {{ item.available_from | date:'medium':'Asia/Colombo' }}</p>
+          <p><strong>Pickup Deadline:</strong> {{ item.pickup_deadline | date:'medium':'Asia/Colombo' }}</p>
           @if (item.prepared_at) {
-            <p><strong>Prepared At:</strong> {{ item.prepared_at | date:'medium' }}</p>
+            <p><strong>Prepared At:</strong> {{ item.prepared_at | date:'medium':'Asia/Colombo' }}</p>
           }
         </div>
       </section>
