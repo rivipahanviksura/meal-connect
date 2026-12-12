@@ -1,6 +1,6 @@
+
 from datetime import datetime, timezone
 
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.exception_handlers import APIException
@@ -17,16 +17,22 @@ def create_donation(
     organization: Organization,
     current_user: User,
 ) -> Donation:
-    if donation_data.organization_id not in (None, organization.organization_id):
+
+    if donation_data.organization_id not in (
+        None,
+        organization.organization_id,
+    ):
         raise APIException(
             status_code=403,
             code="FORBIDDEN",
             message="You can only create donations for your organization.",
         )
 
+    now = datetime.now(timezone.utc)
+
     if (
         donation_data.status == "available"
-        and donation_data.pickup_deadline.astimezone(timezone.utc) <= datetime.now(timezone.utc)
+        and donation_data.pickup_deadline.astimezone(timezone.utc) <= now
     ):
         raise APIException(
             status_code=409,
@@ -50,11 +56,14 @@ def create_donation(
         pickup_deadline=donation_data.pickup_deadline,
         pickup_address=donation_data.pickup_address,
         pickup_city=donation_data.pickup_city,
+        created_at=now,
+        updated_at=now,
     )
 
     try:
         db.add(donation)
         db.flush()
+
         record_status_change(
             db,
             entity_type="donation",
@@ -62,12 +71,14 @@ def create_donation(
             old_status=None,
             new_status=donation.status.value,
             changed_by_user_id=current_user.user_id,
-            changed_at=datetime.now(timezone.utc),
+            changed_at=donation.created_at,
             reason="Donation created.",
         )
+
         db.refresh(donation)
         db.commit()
-    except SQLAlchemyError:
+
+    except Exception:
         db.rollback()
         raise
 
