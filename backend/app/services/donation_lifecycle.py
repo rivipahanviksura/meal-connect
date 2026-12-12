@@ -10,6 +10,7 @@ from app.db.models.donation_request import DonationRequest, RequestStatus
 from app.db.models.pickup import Pickup
 from app.db.models.status_history import StatusHistory
 from app.schemas.donation import DonationCreate, DonationUpdate
+from app.services.status_history_service import record_status_change
 
 
 EDITABLE_STATES = {DonationStatus.draft, DonationStatus.available}
@@ -149,15 +150,15 @@ def cancel_donation(
                 "Resolve dependent requests or pickups before cancellation.",
             )
 
-        db.add(
-            StatusHistory(
-                entity_type="donation",
-                entity_id=donation_id,
-                old_status=donation.status.value,
-                new_status=DonationStatus.cancelled.value,
-                changed_by_user_id=user_id,
-                change_reason=reason,
-            )
+        record_status_change(
+            db,
+            entity_type="donation",
+            entity_id=donation_id,
+            old_status=donation.status.value,
+            new_status=DonationStatus.cancelled.value,
+            changed_by_user_id=user_id,
+            changed_at=now,
+            reason=reason,
         )
         donation.status = DonationStatus.cancelled
         donation.updated_at = now
@@ -229,15 +230,15 @@ def publish_donation(
                 fields,
             ) from None
 
-        db.add(
-            StatusHistory(
-                entity_type="donation",
-                entity_id=donation_id,
-                old_status=donation.status.value,
-                new_status=DonationStatus.available.value,
-                changed_by_user_id=user_id,
-                change_reason="Donation published.",
-            )
+        record_status_change(
+            db,
+            entity_type="donation",
+            entity_id=donation_id,
+            old_status=donation.status.value,
+            new_status=DonationStatus.available.value,
+            changed_by_user_id=user_id,
+            changed_at=now,
+            reason="Donation published.",
         )
 
         donation.status = DonationStatus.available

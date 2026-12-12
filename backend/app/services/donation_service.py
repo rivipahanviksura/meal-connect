@@ -8,6 +8,7 @@ from app.db.models.donation import Donation, DonationStatus
 from app.db.models.organization import Organization
 from app.db.models.user import User
 from app.schemas.donation import DonationCreate
+from app.services.status_history_service import record_status_change
 
 
 def create_donation(
@@ -54,6 +55,16 @@ def create_donation(
     try:
         db.add(donation)
         db.flush()
+        record_status_change(
+            db,
+            entity_type="donation",
+            entity_id=donation.donation_id,
+            old_status=None,
+            new_status=donation.status.value,
+            changed_by_user_id=current_user.user_id,
+            changed_at=datetime.now(timezone.utc),
+            reason="Donation created.",
+        )
         db.refresh(donation)
         db.commit()
     except SQLAlchemyError:
