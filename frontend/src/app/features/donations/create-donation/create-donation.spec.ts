@@ -1,20 +1,22 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { DonationApi } from '../services/donation-api';
-import type { Donation, DonationPayload } from '../models/donation';
+import type { Donation } from '../models/donation';
 import { CreateDonation } from './create-donation';
 
 describe('CreateDonation', () => {
+  let fixture: ComponentFixture<CreateDonation>;
+  let component: CreateDonation;
+  let session: NavigationSessionService;
+
   let api: {
     createDraft: ReturnType<typeof vi.fn>;
     publish: ReturnType<typeof vi.fn>;
   };
-
-  let session: NavigationSessionService;
 
   const draftDonation: Donation = {
     donation_id: 42,
@@ -28,8 +30,8 @@ describe('CreateDonation', () => {
     allergen_info: null,
     storage_instructions: null,
     prepared_at: null,
-    available_from: '2026-12-03T04:30:00.000Z',
-    pickup_deadline: '2026-12-04T04:30:00.000Z',
+    available_from: '2027-01-02T04:30:00.000Z',
+    pickup_deadline: '2027-01-03T04:30:00.000Z',
     pickup_address: 'Main Street',
     pickup_city: 'Colombo',
     status: 'draft',
@@ -40,15 +42,36 @@ describe('CreateDonation', () => {
     status: 'available',
   };
 
-  function setValidForm(component: CreateDonation): void {
+  function establishSession(
+    userId = 1,
+    organizationId = 20,
+    token = 'test-access-token',
+  ): void {
+    session.establishSession(
+      {
+        userId,
+        role: 'business_staff',
+        isActive: true,
+        organizationId,
+        membershipStatus: 'active',
+        membershipActive: true,
+        verificationStatus: 'approved',
+        applicationStatus: 'verified',
+      },
+      token,
+      1800,
+    );
+  }
+
+  function setValidForm(): void {
     component.form.setValue({
       title: 'Vegetable rice packets',
       category: 'prepared_meals',
       description: '',
       total_quantity: 25,
       quantity_unit: 'portions',
-      available_from: '2026-12-03T10:00',
-      pickup_deadline: '2026-12-04T10:00',
+      available_from: '2027-01-02T10:00',
+      pickup_deadline: '2027-01-03T10:00',
       pickup_address: 'Main Street',
       pickup_city: 'Colombo',
       prepared_at: '',
@@ -58,6 +81,12 @@ describe('CreateDonation', () => {
   }
 
   beforeEach(async () => {
+    vi.useFakeTimers();
+
+    vi.setSystemTime(
+      new Date('2027-01-01T00:00:00.000Z'),
+    );
+
     api = {
       createDraft: vi.fn(),
       publish: vi.fn(),
@@ -73,40 +102,151 @@ describe('CreateDonation', () => {
       ],
     }).compileComponents();
 
-    session = TestBed.inject(NavigationSessionService);
-
-    session.establishSession(
-      {
-        userId: 1,
-        role: 'business_staff',
-        isActive: true,
-        organizationId: 20,
-        membershipStatus: 'active',
-        membershipActive: true,
-        verificationStatus: 'approved',
-        applicationStatus: 'verified',
-      },
-      'test-access-token',
-      1800,
+    session = TestBed.inject(
+      NavigationSessionService,
     );
+
+    establishSession();
+
+    fixture = TestBed.createComponent(
+      CreateDonation,
+    );
+
+    component = fixture.componentInstance;
+
+    fixture.detectChanges();
   });
 
   afterEach(() => {
+    fixture.destroy();
     session.clear();
     vi.useRealTimers();
   });
 
-  it('should create', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-
-    expect(fixture.componentInstance).toBeTruthy();
+  it('should create the component', () => {
+    expect(component).toBeTruthy();
   });
 
-  it('prevents saving when required fields contain only whitespace', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
+  it('contains all required donation controls', () => {
+    expect(Object.keys(component.form.controls)).toEqual([
+      'title',
+      'category',
+      'description',
+      'total_quantity',
+      'quantity_unit',
+      'available_from',
+      'pickup_deadline',
+      'pickup_address',
+      'pickup_city',
+      'prepared_at',
+      'storage_instructions',
+      'allergen_info',
+    ]);
+  });
 
-    setValidForm(component);
+  it('does not submit an empty form', () => {
+    component.saveDraft();
+
+    expect(component.form.invalid).toBe(true);
+
+    expect(api.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('marks required fields accessibly', () => {
+    const requiredFields = [
+      'title',
+      'category',
+      'total_quantity',
+      'quantity_unit',
+      'available_from',
+      'pickup_deadline',
+      'pickup_address',
+      'pickup_city',
+    ];
+
+    for (const field of requiredFields) {
+      const input = fixture.nativeElement.querySelector(
+        `#${field}`,
+      );
+
+      expect(input).not.toBeNull();
+
+      expect(
+        input.hasAttribute('required'),
+      ).toBe(true);
+
+      expect(
+        input.getAttribute('aria-describedby'),
+      ).toContain(`${field}-help`);
+
+      expect(
+        fixture.nativeElement.querySelector(
+          `#${field}-help`,
+        ),
+      ).not.toBeNull();
+    }
+  });
+
+  it('associates optional fields with their guidance', () => {
+    const optionalFields = [
+      'description',
+      'prepared_at',
+      'storage_instructions',
+      'allergen_info',
+    ];
+
+    for (const field of optionalFields) {
+      const input = fixture.nativeElement.querySelector(
+        `#${field}`,
+      );
+
+      expect(input).not.toBeNull();
+
+      expect(
+        input.hasAttribute('required'),
+      ).toBe(false);
+
+      expect(
+        input.getAttribute('aria-describedby'),
+      ).toContain(`${field}-help`);
+    }
+  });
+
+  it('associates validation errors with inputs', () => {
+    component.saveDraft();
+    fixture.detectChanges();
+
+    const title = fixture.nativeElement.querySelector(
+      '#title',
+    );
+
+    expect(
+      title.getAttribute('aria-invalid'),
+    ).toBe('true');
+
+    expect(
+      title.getAttribute('aria-describedby'),
+    ).toContain('title-error');
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '#title-error',
+      ).textContent,
+    ).toContain('Enter a donation title');
+  });
+
+  it('does not duplicate required and whitespace errors', () => {
+    const title = component.form.controls.title;
+
+    title.setValue('');
+
+    expect(title.hasError('required')).toBe(true);
+
+    expect(title.hasError('whitespace')).toBe(false);
+  });
+
+  it('rejects whitespace-only required values', () => {
+    setValidForm();
 
     component.form.controls.title.setValue('   ');
     component.form.controls.pickup_address.setValue('   ');
@@ -117,210 +257,342 @@ describe('CreateDonation', () => {
     expect(component.form.invalid).toBe(true);
 
     expect(
-      component.form.controls.title.hasError('whitespace'),
+      component.form.controls.title.hasError(
+        'whitespace',
+      ),
     ).toBe(true);
 
     expect(
-      component.form.controls.pickup_address.hasError('whitespace'),
+      component.form.controls.pickup_address.hasError(
+        'whitespace',
+      ),
     ).toBe(true);
 
     expect(
-      component.form.controls.pickup_city.hasError('whitespace'),
+      component.form.controls.pickup_city.hasError(
+        'whitespace',
+      ),
     ).toBe(true);
 
     expect(api.createDraft).not.toHaveBeenCalled();
   });
 
-  it('prevents saving when pickup deadline is before availability', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
+  it('rejects unknown food categories', () => {
+    setValidForm();
 
-    setValidForm(component);
+    component.form.controls.category.setValue(
+      'invalid_category',
+    );
+
+    component.saveDraft();
+
+    expect(
+      component.form.controls.category.hasError(
+        'invalidOption',
+      ),
+    ).toBe(true);
+
+    expect(api.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('rejects unknown quantity units', () => {
+    setValidForm();
+
+    component.form.controls.quantity_unit.setValue(
+      'invalid_unit',
+    );
+
+    component.saveDraft();
+
+    expect(
+      component.form.controls.quantity_unit.hasError(
+        'invalidOption',
+      ),
+    ).toBe(true);
+
+    expect(api.createDraft).not.toHaveBeenCalled();
+  });
+
+  it.each([0, -1, 0.001, 1.234, 10000000000])(
+    'rejects invalid quantity %s',
+    quantity => {
+      setValidForm();
+
+      component.form.controls.total_quantity.setValue(
+        quantity,
+      );
+
+      component.saveDraft();
+
+      expect(component.form.invalid).toBe(true);
+
+      expect(api.createDraft).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([0.01, 1, 25, 10.25, 9999999999.99])(
+    'accepts valid quantity %s',
+    quantity => {
+      setValidForm();
+
+      component.form.controls.total_quantity.setValue(
+        quantity,
+      );
+
+      expect(
+        component.form.controls.total_quantity.valid,
+      ).toBe(true);
+    },
+  );
+
+  it('rejects pickup deadlines before availability', () => {
+    setValidForm();
 
     component.form.controls.pickup_deadline.setValue(
-      '2026-12-03T09:00',
+      '2027-01-02T09:00',
     );
 
     component.saveDraft();
 
     expect(
-      component.form.hasError('deadlineBeforeAvailability'),
+      component.form.hasError(
+        'deadlineBeforeAvailability',
+      ),
     ).toBe(true);
 
     expect(api.createDraft).not.toHaveBeenCalled();
-
-    expect(component.errorMessage()).toBe(
-      'Pickup deadline must be after availability starts.',
-    );
   });
 
-  it('prevents saving when pickup deadline equals availability', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-
-    setValidForm(component);
+  it('rejects pickup deadlines equal to availability', () => {
+    setValidForm();
 
     component.form.controls.pickup_deadline.setValue(
-      '2026-12-03T10:00',
+      '2027-01-02T10:00',
     );
 
     component.saveDraft();
 
     expect(
-      component.form.hasError('deadlineBeforeAvailability'),
+      component.form.hasError(
+        'deadlineBeforeAvailability',
+      ),
     ).toBe(true);
 
     expect(api.createDraft).not.toHaveBeenCalled();
   });
 
-  it('prevents saving when prepared time is after pickup deadline', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
+  it('rejects expired pickup deadlines', () => {
+    setValidForm();
 
-    setValidForm(component);
+    component.form.controls.available_from.setValue(
+      '2026-12-30T10:00',
+    );
+
+    component.form.controls.pickup_deadline.setValue(
+      '2026-12-31T10:00',
+    );
+
+    component.saveDraft();
+
+    expect(api.createDraft).not.toHaveBeenCalled();
+
+    expect(
+      component.fieldError('pickup_deadline'),
+    ).toContain('future');
+  });
+
+  it('rejects prepared times after the pickup deadline', () => {
+    setValidForm();
 
     component.form.controls.prepared_at.setValue(
-      '2026-12-05T10:00',
+      '2027-01-04T10:00',
     );
 
     component.saveDraft();
 
     expect(
-      component.form.hasError('preparedAfterDeadline'),
+      component.form.hasError(
+        'preparedAfterDeadline',
+      ),
     ).toBe(true);
 
     expect(api.createDraft).not.toHaveBeenCalled();
-
-    expect(component.errorMessage()).toBe(
-      'Prepared time cannot be after the pickup deadline.',
-    );
   });
 
-  it('converts Colombo date/time values into fixed UTC timestamps', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
+  it('rejects invalid calendar dates', () => {
+    setValidForm();
 
-    setValidForm(component);
+    component.form.controls.available_from.setValue(
+      '2027-02-30T10:00',
+    );
+
+    component.saveDraft();
+
+    expect(
+      component.form.controls.available_from.hasError(
+        'invalidDateTime',
+      ),
+    ).toBe(true);
+
+    expect(api.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('converts Colombo time to UTC correctly', () => {
+    setValidForm();
 
     component.form.controls.prepared_at.setValue(
-      '2026-12-03T09:15',
+      '2027-01-02T09:15',
     );
 
     api.createDraft.mockReturnValue(
-      of({
-        data: draftDonation,
-      }),
+      of({ data: draftDonation }),
     );
 
     component.saveDraft();
 
-    expect(api.createDraft).toHaveBeenCalledTimes(1);
+    const [payload] = api.createDraft.mock.calls[0];
 
-    const [payload] = api.createDraft.mock.calls[0] as [
-      DonationPayload,
-      string,
-    ];
-
-    // 10:00 Colombo = 04:30 UTC
     expect(payload.available_from).toBe(
-      '2026-12-03T04:30:00.000Z',
+      '2027-01-02T04:30:00.000Z',
     );
 
-    // 10:00 Colombo = 04:30 UTC
     expect(payload.pickup_deadline).toBe(
-      '2026-12-04T04:30:00.000Z',
+      '2027-01-03T04:30:00.000Z',
     );
 
-    // 09:15 Colombo = 03:45 UTC
     expect(payload.prepared_at).toBe(
-      '2026-12-03T03:45:00.000Z',
+      '2027-01-02T03:45:00.000Z',
     );
   });
 
-  it('saves a valid donation as a draft and disables the form', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-
-    setValidForm(component);
+  it('saves a valid donation using the existing API contract', () => {
+    setValidForm();
 
     api.createDraft.mockReturnValue(
-      of({
-        data: draftDonation,
-      }),
+      of({ data: draftDonation }),
     );
 
     component.saveDraft();
 
-    expect(api.createDraft).toHaveBeenCalledTimes(1);
+    expect(api.createDraft).toHaveBeenCalledWith(
+      {
+        status: 'draft',
+        title: 'Vegetable rice packets',
+        category: 'prepared_meals',
+        description: null,
+        total_quantity: 25,
+        quantity_unit: 'portions',
+        allergen_info: null,
+        storage_instructions: null,
+        prepared_at: null,
+        available_from: '2027-01-02T04:30:00.000Z',
+        pickup_deadline: '2027-01-03T04:30:00.000Z',
+        pickup_address: 'Main Street',
+        pickup_city: 'Colombo',
+      },
+      'test-access-token',
+    );
 
-    const [payload, token] = api.createDraft.mock.calls[0] as [
-      DonationPayload,
-      string,
-    ];
+    expect(component.isDraftSaved()).toBe(true);
+    expect(component.form.disabled).toBe(true);
+    expect(component.saving()).toBe(false);
+  });
 
-    expect(token).toBe('test-access-token');
+  it('includes optional food details in the payload', () => {
+    setValidForm();
 
-    expect(payload).toEqual({
-      status: 'draft',
-      title: 'Vegetable rice packets',
-      category: 'prepared_meals',
-      description: null,
-      total_quantity: 25,
-      quantity_unit: 'portions',
-      allergen_info: null,
-      storage_instructions: null,
-      prepared_at: null,
-      available_from: '2026-12-03T04:30:00.000Z',
-      pickup_deadline: '2026-12-04T04:30:00.000Z',
-      pickup_address: 'Main Street',
-      pickup_city: 'Colombo',
+    component.form.patchValue({
+      description: ' Fresh rice packets ',
+      allergen_info: ' Contains wheat ',
+      storage_instructions: ' Keep refrigerated ',
     });
 
-    expect(component.donation()).toEqual(draftDonation);
-    expect(component.isDraftSaved()).toBe(true);
+    api.createDraft.mockReturnValue(
+      of({ data: draftDonation }),
+    );
+
+    component.saveDraft();
+
+    const [payload] = api.createDraft.mock.calls[0];
+
+    expect(payload.description).toBe(
+      'Fresh rice packets',
+    );
+
+    expect(payload.allergen_info).toBe(
+      'Contains wheat',
+    );
+
+    expect(payload.storage_instructions).toBe(
+      'Keep refrigerated',
+    );
+  });
+
+  it('handles decimal quantity strings from the backend', () => {
+    setValidForm();
+
+    api.createDraft.mockReturnValue(
+      of({
+        data: {
+          ...draftDonation,
+          total_quantity: '25.50',
+        },
+      }),
+    );
+
+    component.saveDraft();
+
+    expect(
+      component.form.controls.total_quantity.value,
+    ).toBe(25.5);
+  });
+
+  it('displays the saved server values', () => {
+    setValidForm();
+
+    api.createDraft.mockReturnValue(
+      of({
+        data: {
+          ...draftDonation,
+          title: 'Updated server title',
+        },
+      }),
+    );
+
+    component.saveDraft();
+
+    expect(
+      component.form.controls.title.value,
+    ).toBe('Updated server title');
 
     expect(component.form.disabled).toBe(true);
-    expect(component.form.controls.title.disabled).toBe(true);
+  });
 
-    expect(component.successMessage()).toContain(
-      'saved as a draft',
-    );
+  it('prevents duplicate draft requests', () => {
+    setValidForm();
+
+    const response = new Subject<{
+      data: Donation;
+    }>();
+
+    api.createDraft.mockReturnValue(response);
+
+    component.saveDraft();
+    component.saveDraft();
+
+    expect(api.createDraft).toHaveBeenCalledTimes(1);
+
+    expect(component.saving()).toBe(true);
+    expect(component.form.disabled).toBe(true);
+
+    response.next({ data: draftDonation });
+    response.complete();
 
     expect(component.saving()).toBe(false);
   });
 
-  it('keeps the form locked until a delayed draft save returns the saved values', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-    const response = new Subject<{ data: Donation }>();
-
-    setValidForm(component);
-    api.createDraft.mockReturnValue(response);
-
-    component.saveDraft();
-    fixture.detectChanges();
-
-    const titleInput = fixture.nativeElement.querySelector(
-      '#title',
-    ) as HTMLInputElement;
-    expect(component.saving()).toBe(true);
-    expect(titleInput.disabled).toBe(true);
-
-    response.next({ data: draftDonation });
-    response.complete();
-    fixture.detectChanges();
-
-    expect(component.form.disabled).toBe(true);
-    expect(titleInput.disabled).toBe(true);
-    expect(titleInput.value).toBe(draftDonation.title);
-    expect(component.donation()?.title).toBe(titleInput.value);
-  });
-
-  it('handles draft save API failure', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-
-    setValidForm(component);
+  it('unlocks the form after a failed draft request', () => {
+    setValidForm();
 
     api.createDraft.mockReturnValue(
       throwError(() => new Error('Server error')),
@@ -328,119 +600,168 @@ describe('CreateDonation', () => {
 
     component.saveDraft();
 
-    expect(api.createDraft).toHaveBeenCalledTimes(1);
-    expect(component.donation()).toBe(null);
-    expect(component.isDraftSaved()).toBe(false);
+    expect(component.donation()).toBeNull();
+    expect(component.form.enabled).toBe(true);
     expect(component.saving()).toBe(false);
 
-    // The form should remain editable after a failed save.
-    expect(component.form.enabled).toBe(true);
+    expect(component.errorMessage()).toContain(
+      'could not save',
+    );
   });
 
-  it('publishes a saved draft successfully and updates the status', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+  it('clears server field errors when corrected', () => {
+    setValidForm();
 
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-
-    component.donation.set(draftDonation);
-
-    api.publish.mockReturnValue(
-      of({
-        data: publishedDonation,
-      }),
+    api.createDraft.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 422,
+            error: {
+              error: {
+                message: 'Invalid donation.',
+                fields: [
+                  {
+                    field: 'total_quantity',
+                    message: 'Quantity exceeds stock.',
+                    code: 'value_error',
+                  },
+                ],
+              },
+            },
+          }),
+      ),
     );
 
-    component.publish();
+    component.saveDraft();
 
-    expect(api.publish).toHaveBeenCalledWith(
-      42,
-      'test-access-token',
+    expect(
+      component.fieldError('total_quantity'),
+    ).toBe('Quantity exceeds stock.');
+
+    expect(component.serverFieldErrors()).toEqual([
+      'Quantity exceeds stock.',
+    ]);
+
+    component.form.controls.total_quantity.setValue(
+      20,
     );
 
-    expect(component.donation()?.status).toBe('available');
-    expect(component.isPublished()).toBe(true);
+    expect(
+      component.fieldError('total_quantity'),
+    ).toBeNull();
 
-    expect(component.successMessage()).toContain('will be discoverable by NGOs from');
+    expect(component.serverFieldErrors()).toEqual([]);
 
-    expect(component.publishing()).toBe(false);
+    component.form.controls.total_quantity.setValue(
+      25,
+    );
+
+    expect(
+      component.fieldError('total_quantity'),
+    ).toBeNull();
   });
 
-  it('ignores draft responses after the authenticated account switches', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-    const response = new Subject<{ data: Donation }>();
-    setValidForm(component);
+  it('clears old server errors on a successful retry', () => {
+    setValidForm();
+
+    api.createDraft
+      .mockReturnValueOnce(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 422,
+              error: {
+                error: {
+                  fields: [
+                    {
+                      field: 'total_quantity',
+                      message: 'Invalid quantity.',
+                    },
+                  ],
+                },
+              },
+            }),
+        ),
+      )
+      .mockReturnValueOnce(
+        of({ data: draftDonation }),
+      );
+
+    component.saveDraft();
+
+    component.form.controls.total_quantity.setValue(
+      25,
+    );
+
+    component.saveDraft();
+
+    expect(component.serverFieldErrors()).toEqual([]);
+
+    expect(component.errorMessage()).toBeNull();
+
+    expect(component.isDraftSaved()).toBe(true);
+  });
+
+  it('clears private state when the session changes during saving', () => {
+    setValidForm();
+
+    const response = new Subject<{
+      data: Donation;
+    }>();
+
     api.createDraft.mockReturnValue(response);
 
     component.saveDraft();
-    session.establishSession({
-      userId: 2, role: 'business_staff', isActive: true,
-      organizationId: 21, membershipStatus: 'active', membershipActive: true,
-      verificationStatus: 'approved', applicationStatus: 'verified',
-    }, 'other-token', 1800);
+
+    establishSession(2, 21, 'other-token');
+
     response.next({ data: draftDonation });
     response.complete();
 
     expect(component.donation()).toBeNull();
+
+    expect(component.saving()).toBe(false);
+
+    expect(component.form.enabled).toBe(true);
+
+    expect(
+      component.form.controls.title.value,
+    ).toBe('');
+
     expect(component.successMessage()).toBeNull();
-    expect(component.saving()).toBe(true);
   });
 
-  it('ignores publish responses after the authenticated account switches', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-    const response = new Subject<{ data: Donation }>();
+  it('clears private state when the session changes during publishing', () => {
     component.donation.set(draftDonation);
+
+    const response = new Subject<{
+      data: Donation;
+    }>();
+
     api.publish.mockReturnValue(response);
 
     component.publish();
-    session.establishSession({
-      userId: 2, role: 'business_staff', isActive: true,
-      organizationId: 21, membershipStatus: 'active', membershipActive: true,
-      verificationStatus: 'approved', applicationStatus: 'verified',
-    }, 'other-token', 1800);
+
+    establishSession(2, 21, 'other-token');
+
     response.next({ data: publishedDonation });
     response.complete();
 
-    expect(component.donation()).toEqual(draftDonation);
+    expect(component.donation()).toBeNull();
+
+    expect(component.publishing()).toBe(false);
+
+    expect(component.form.enabled).toBe(true);
+
     expect(component.successMessage()).toBeNull();
-    expect(component.publishing()).toBe(true);
   });
 
-  it('maps backend validation fields to controls and displays the messages', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-    setValidForm(component);
-    api.createDraft.mockReturnValue(throwError(() => new HttpErrorResponse({
-      status: 422,
-      error: { error: { message: 'Invalid donation.', fields: [
-        { field: 'total_quantity', message: 'Quantity exceeds available stock.', code: 'value_error' },
-      ] } },
-    })));
-
-    component.saveDraft();
-    fixture.detectChanges();
-    expect(component.errorMessage()).toBe('Invalid donation.');
-    expect(component.serverFieldErrors()).toEqual(['Quantity exceeds available stock.']);
-    expect(component.form.controls.total_quantity.errors?.['server']).toBe('Quantity exceeds available stock.');
-    expect(component.serverFieldErrors()).toEqual(['Quantity exceeds available stock.']);
-  });
-
-  it('handles publish API failure without changing the draft status', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
-
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-
+  it('publishes a saved draft successfully', () => {
     component.donation.set(draftDonation);
 
     api.publish.mockReturnValue(
-      throwError(() => new Error('Server error')),
+      of({ data: publishedDonation }),
     );
 
     component.publish();
@@ -450,16 +771,71 @@ describe('CreateDonation', () => {
       'test-access-token',
     );
 
-    expect(component.donation()?.status).toBe('draft');
-    expect(component.isDraftSaved()).toBe(true);
-    expect(component.isPublished()).toBe(false);
+    expect(component.isPublished()).toBe(true);
+
     expect(component.publishing()).toBe(false);
   });
 
-  it('shows a session expired error and does not publish', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
+  it('shows the correct message for future availability', () => {
+    component.donation.set(draftDonation);
 
+    api.publish.mockReturnValue(
+      of({ data: publishedDonation }),
+    );
+
+    component.publish();
+
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('will be discoverable by NGOs from');
+
+    const notice = fixture.nativeElement.querySelector(
+      '.published-notice',
+    );
+
+    expect(notice.textContent).not.toContain(
+      'available to NGOs now',
+    );
+  });
+
+  it('shows immediate availability when the start time has passed', () => {
+    const availableDonation: Donation = {
+      ...publishedDonation,
+      available_from: '2026-12-31T04:30:00.000Z',
+    };
+
+    component.donation.set(draftDonation);
+
+    api.publish.mockReturnValue(
+      of({ data: availableDonation }),
+    );
+
+    component.publish();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('available to NGOs now');
+  });
+
+  it('keeps the draft after a failed publication', () => {
+    component.donation.set(draftDonation);
+
+    api.publish.mockReturnValue(
+      throwError(() => new Error('Server error')),
+    );
+
+    component.publish();
+
+    expect(component.isDraftSaved()).toBe(true);
+
+    expect(component.isPublished()).toBe(false);
+
+    expect(component.publishing()).toBe(false);
+  });
+
+  it('does not publish without authentication', () => {
     component.donation.set(draftDonation);
 
     session.clear();
@@ -468,30 +844,38 @@ describe('CreateDonation', () => {
 
     expect(api.publish).not.toHaveBeenCalled();
 
-    expect(component.errorMessage()).toBe(
-      'Your session has expired. Please sign in again.',
+    expect(component.errorMessage()).toContain(
+      'session has expired',
     );
-
-    expect(component.successMessage()).toBe(null);
-    expect(component.publishing()).toBe(false);
-    expect(component.donation()).toEqual(draftDonation);
   });
 
-  it('does not publish an expired donation', () => {
-    const fixture = TestBed.createComponent(CreateDonation);
-    const component = fixture.componentInstance;
-
+  it('does not publish a donation belonging to another organization', () => {
     component.donation.set({
       ...draftDonation,
-      pickup_deadline: '2020-01-01T00:00:00Z',
+      organization_id: 99,
     });
 
     component.publish();
 
     expect(api.publish).not.toHaveBeenCalled();
 
-    expect(component.errorMessage()).toBe(
-      'This donation has expired and cannot be published.',
+    expect(component.errorMessage()).toContain(
+      'does not belong to your organization',
+    );
+  });
+
+  it('does not publish an expired donation', () => {
+    component.donation.set({
+      ...draftDonation,
+      pickup_deadline: '2026-01-01T00:00:00.000Z',
+    });
+
+    component.publish();
+
+    expect(api.publish).not.toHaveBeenCalled();
+
+    expect(component.errorMessage()).toContain(
+      'expired',
     );
   });
 });
