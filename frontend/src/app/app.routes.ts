@@ -110,6 +110,7 @@ export const routes: Routes = [
       {
         path: 'dashboard',
         title: 'Admin Dashboard | Meal Connect',
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
         loadComponent: () =>
           import('./features/admin-dashboard/admin-dashboard.component').then(
             (m) => m.AdminDashboardComponent,
@@ -117,23 +118,23 @@ export const routes: Routes = [
       },
       {
         path: 'applications',
-        title: 'Organization Applications | Meal Connect',
-        loadComponent: unavailableFeature,
+        pathMatch: 'full',
+        redirectTo: '/admin/dashboard?tab=organizations',
       },
       {
         path: 'documents',
-        title: 'Verification Documents | Meal Connect',
-        loadComponent: unavailableFeature,
+        pathMatch: 'full',
+        redirectTo: '/admin/dashboard?tab=organizations',
       },
       {
         path: 'verifications',
-        title: 'Verification Decisions | Meal Connect',
-        loadComponent: unavailableFeature,
+        pathMatch: 'full',
+        redirectTo: '/admin/dashboard?tab=organizations',
       },
       {
         path: 'history',
-        title: 'Verification History | Meal Connect',
-        loadComponent: unavailableFeature,
+        pathMatch: 'full',
+        redirectTo: '/admin/dashboard?tab=organizations',
       },
       {
         path: '',

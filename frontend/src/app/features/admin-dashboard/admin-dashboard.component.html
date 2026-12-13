@@ -14,7 +14,7 @@
             type="button"
             role="tab"
             [attr.aria-selected]="activeTab() === tab"
-            (click)="activeTab.set(tab)"
+            (click)="selectTab(tab)"
           >
             {{ tab }}
           </button>

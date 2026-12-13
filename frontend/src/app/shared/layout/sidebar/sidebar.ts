@@ -1,10 +1,7 @@
-
 import { Component, computed, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
-import type {
-  NavigationAccount,
-} from '../../../core/models/navigation-account';
+import type { NavigationAccount } from '../../../core/models/navigation-account';
 
 import {
   canAccessAdminFeatures,
@@ -18,6 +15,7 @@ import {
 interface NavigationItem {
   label: string;
   path: string;
+  queryParams?: { tab: string };
 }
 
 const RESTAURANT_NAV: NavigationItem[] = [
@@ -38,10 +36,10 @@ const NGO_NAV: NavigationItem[] = [
 
 const ADMIN_NAV: NavigationItem[] = [
   { label: 'Admin Dashboard', path: '/admin/dashboard' },
-  { label: 'Pending Organization Applications', path: '/admin/applications' },
-  { label: 'Verification Document Review', path: '/admin/documents' },
-  { label: 'Approve / Reject Organizations', path: '/admin/verifications' },
-  { label: 'Verification History', path: '/admin/history' },
+  { label: 'Organizations', path: '/admin/dashboard', queryParams: { tab: 'organizations' } },
+  { label: 'User Accounts', path: '/admin/dashboard', queryParams: { tab: 'accounts' } },
+  { label: 'Donations', path: '/admin/dashboard', queryParams: { tab: 'donations' } },
+  { label: 'Donation Requests', path: '/admin/dashboard', queryParams: { tab: 'requests' } },
 ];
 
 const APPLICATION_NAV: NavigationItem[] = [
@@ -101,7 +99,5 @@ export class Sidebar {
     return items;
   });
 
-  readonly visible = computed(
-    () => this.items().length > 0
-  );
+  readonly visible = computed(() => this.items().length > 0);
 }

@@ -1,6 +1,7 @@
 import { Component, computed, DestroyRef, effect, inject, OnInit, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter, Observable, Subscription } from 'rxjs';
 import { NavigationSessionService } from '../../core/services/navigation-session';
@@ -33,6 +34,8 @@ import { AdminDashboardService } from './services/admin-dashboard.service';
 export class AdminDashboardComponent implements OnInit {
   private readonly service = inject(AdminDashboardService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute, { optional: true });
+  private readonly router = inject(Router, { optional: true });
 
   private queueRequest?: Subscription;
   private detailRequest?: Subscription;
@@ -254,12 +257,29 @@ export class AdminDashboardComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.route?.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      if (!this.ensureSession()) return;
+      const tab = this.tabs.find((item) => item === params.get('tab'));
+      this.activeTab.set(tab ?? 'organizations');
+    });
     this.loadQueue();
     this.loadOverview();
     this.loadUsers();
     this.loadOrganizations();
     this.loadDonations();
     this.loadRequests();
+  }
+
+  selectTab(tab: AdminTabKey): void {
+    if (!this.ensureSession() || !this.tabs.includes(tab)) return;
+    if (!this.router || !this.route) {
+      this.activeTab.set(tab);
+      return;
+    }
+    void this.router.navigate(['/admin/dashboard'], { queryParams: { tab } }).catch(() => {
+      if (this.ensureSession())
+        this.error.set('Unable to change dashboard section. Please try again.');
+    });
   }
 
   loadOverview(): void {
