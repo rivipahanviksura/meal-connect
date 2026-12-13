@@ -1,21 +1,8 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import {
-  FormControl,
-  FormGroup,
-  ReactiveFormsModule,
-  Validators,
-} from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  catchError,
-  EMPTY,
-  filter,
-  finalize,
-  map,
-  of,
-  switchMap,
-} from 'rxjs';
+import { catchError, EMPTY, filter, finalize, map, of, switchMap } from 'rxjs';
 
 import { RegistrationApi } from '../services/registration-api';
 import { ApplicationResume, type SavedDraft } from '../services/application-resume';
@@ -95,18 +82,17 @@ export class Login {
     this.isSubmitting.set(true);
     this.navigationSession.setLoading();
 
-    this.registrationApi.login({
-      email: email.trim().toLowerCase(),
-      password,
+    this.registrationApi
+      .login({
+        email: email.trim().toLowerCase(),
+        password,
+      })
+      .pipe(
+        switchMap(({ data }) => {
+          this.form.controls.password.reset();
 
-    }).pipe(
-      switchMap(({ data }) => {
-        this.form.controls.password.reset();
-
-        return this.accountContextApi
-          .getAccountContext(data.access_token)
-          .pipe(
-            map(account => {
+          return this.accountContextApi.getAccountContext(data.access_token).pipe(
+            map((account) => {
               if (
                 !account.isActive ||
                 account.userId !== data.user.user_id ||
@@ -116,133 +102,132 @@ export class Login {
               }
 
               return { data, account };
-            })
+            }),
           );
-      }),
-      switchMap(({ data, account }) => {
-        this.navigationSession.establishSession(
-          account,
-          data.access_token,
-          data.expires_in
-        );
+        }),
+        switchMap(({ data, account }) => {
+          this.navigationSession.establishSession(account, data.access_token, data.expires_in);
 
-        if (!this.navigationSession.isAuthenticated()) {
-          throw new Error('Unable to establish a valid session.');
-        }
+          if (!this.navigationSession.isAuthenticated()) {
+            throw new Error('Unable to establish a valid session.');
+          }
 
-        if (account.role === 'admin') {
-          return of('Credentials verified.');
-        }
-
-        if (
-          !this.permissions.canViewOwnApplication() &&
-          !this.permissions.canStartNewApplication()
-        ) {
-          if (
-            this.navigationSession.canAccessOrganizationFeatures()
-          ) {
+          if (this.navigationSession.isAdmin()) {
+            this.redirectAfterLogin('/admin/dashboard', data.access_token);
             return of('Credentials verified.');
           }
 
-          return of(
-            'Your account currently has restricted access.'
-          );
-        }
+          if (this.navigationSession.canAccessOrganizationFeatures()) {
+            if (account.role === 'business_staff' || account.role === 'ngo_staff') {
+              const destination =
+                account.role === 'business_staff' ? '/restaurant/dashboard' : '/ngo/dashboard';
+              this.redirectAfterLogin(destination, data.access_token);
+              return of('Credentials verified.');
+            }
+          }
 
+          if (
+            !this.permissions.canViewOwnApplication() &&
+            !this.permissions.canStartNewApplication()
+          ) {
+            return of('Your account currently has restricted access.');
+          }
 
-        return this.registrationApi.getMyApplications(data.access_token).pipe(
-          filter(() =>
-            this.navigationSession.accessToken() === data.access_token &&
-            !this.navigationSession.expireSessionIfNeeded() &&
-            this.navigationSession.isAuthenticated()
-          ),
-          map(({ data: applications }) => {
+          return this.registrationApi.getMyApplications(data.access_token).pipe(
+            filter(
+              () =>
+                this.navigationSession.accessToken() === data.access_token &&
+                !this.navigationSession.expireSessionIfNeeded() &&
+                this.navigationSession.isAuthenticated(),
+            ),
+            map(({ data: applications }) => {
+              if (applications.length === 0) {
+                this.applicationResume.context.set({
+                  draft: null,
+                  accountType: data.user.role === 'ngo_staff' ? 'ngo' : 'business',
+                  email: data.user.email,
+                  accessToken: data.access_token,
+                });
 
-            if (applications.length === 0) {
-              this.applicationResume.context.set({
-                draft: null,
-                accountType: data.user.role === 'ngo_staff' ? 'ngo' : 'business',
-                email: data.user.email,
-                accessToken: data.access_token,
-              });
+                return this.getApplicationStatusMessage(applications);
+              }
+              const application = applications[0];
+              const draft = application as Partial<SavedDraft> | undefined;
+
+              if (
+                draft?.status === 'draft' &&
+                typeof draft.application_id === 'number' &&
+                Number.isSafeInteger(draft.application_id) &&
+                draft.application_id > 0 &&
+                draft.draft_details
+              ) {
+                this.applicationResume.context.set({
+                  draft: {
+                    application_id: draft.application_id,
+                    status: 'draft',
+                    draft_details: draft.draft_details,
+                    documents: Array.isArray(draft.documents) ? draft.documents : [],
+                  },
+                  email: data.user.email,
+                  accessToken: data.access_token,
+                });
+              }
+              if (
+                application &&
+                typeof application === 'object' &&
+                'status' in application &&
+                application.status === 'rejected' &&
+                'application_id' in application &&
+                typeof application.application_id === 'number' &&
+                Number.isSafeInteger(application.application_id) &&
+                application.application_id > 0 &&
+                data.access_token
+              ) {
+                this.rejectedApplication.set({
+                  id: application.application_id,
+                  accessToken: data.access_token,
+                });
+              }
 
               return this.getApplicationStatusMessage(applications);
-            }
-            const application = applications[0];
-            const draft = application as Partial<SavedDraft> | undefined;
+            }),
 
-            if (
-              draft?.status === 'draft' &&
-              typeof draft.application_id === 'number' &&
-              Number.isSafeInteger(draft.application_id) &&
-              draft.application_id > 0 &&
-              draft.draft_details
-            ) {
-              this.applicationResume.context.set({
-                draft: {
-                  application_id: draft.application_id,
-                  status: 'draft',
-                  draft_details: draft.draft_details,
-                  documents: Array.isArray(draft.documents) ? draft.documents : [],
-                },
-                email: data.user.email,
-                accessToken: data.access_token,
-              });
-            }
-            if (
-              application && typeof application === 'object' &&
-              'status' in application && application.status === 'rejected' &&
-              'application_id' in application &&
-              typeof application.application_id === 'number' &&
-              Number.isSafeInteger(application.application_id) &&
-              application.application_id > 0 && data.access_token
-            ) {
-              this.rejectedApplication.set({
-                id: application.application_id,
-                accessToken: data.access_token,
-              });
-            }
+            catchError(() => {
+              if (
+                this.navigationSession.accessToken() !== data.access_token ||
+                this.navigationSession.expireSessionIfNeeded()
+              ) {
+                return EMPTY;
+              }
 
-            return this.getApplicationStatusMessage(applications);
-          }),
+              this.navigationSession.setError();
 
-          catchError(() => {
-            if (
-              this.navigationSession.accessToken() !== data.access_token ||
-              this.navigationSession.expireSessionIfNeeded()
-            ) {
+              this.loginError.set(
+                'You signed in, but we could not load your application status. Please try again.',
+              );
               return EMPTY;
-            }
-
-            this.navigationSession.setError();
-
-            this.loginError.set(
-              'You signed in, but we could not load your application status. Please try again.',
-            );
-            return EMPTY;
-          }),
-        );
-      }),
-      takeUntilDestroyed(this.destroyRef),
-      finalize(() => this.isSubmitting.set(false)),
-    ).subscribe(
-      {next: (message) => this.loginMessage.set(message),
+            }),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.isSubmitting.set(false)),
+      )
+      .subscribe({
+        next: (message) => this.loginMessage.set(message),
         error: (response: unknown) => {
           this.navigationSession.setError();
           this.rejectedApplication.set(null);
           this.applicationResume.context.set(null);
-          const apiMessage = response instanceof HttpErrorResponse
-            ? response.error?.error?.message
-            : undefined;
+          const apiMessage =
+            response instanceof HttpErrorResponse ? response.error?.error?.message : undefined;
 
-          const fallback = response instanceof HttpErrorResponse && response.status === 401
-            ? 'Invalid email or password.'
-            : 'We could not complete login. Please try again.';
+          const fallback =
+            response instanceof HttpErrorResponse && response.status === 401
+              ? 'Invalid email or password.'
+              : 'We could not complete login. Please try again.';
 
           this.loginError.set(
-            typeof apiMessage === 'string' && apiMessage.trim()
-              ? apiMessage.trim()
-              : fallback,
+            typeof apiMessage === 'string' && apiMessage.trim() ? apiMessage.trim() : fallback,
           );
           if (response instanceof HttpErrorResponse && response.status === 422) {
             const fields: unknown = response.error?.error?.fields;
@@ -267,10 +252,25 @@ export class Login {
       });
   }
 
-  uploadCorrection(
-    input: HTMLInputElement,
-    documentType: string
-  ): void {
+  private redirectAfterLogin(destination: string, accessToken: string): void {
+    const reportFailure = () => {
+      if (
+        this.navigationSession.accessToken() === accessToken &&
+        !this.navigationSession.expireSessionIfNeeded() &&
+        this.navigationSession.isAuthenticated()
+      ) {
+        this.loginError.set(
+          'Signed in, but the dashboard could not be opened. Use the navigation menu to continue.',
+        );
+      }
+    };
+
+    void this.router.navigateByUrl(destination, { replaceUrl: true }).then((navigated) => {
+      if (!navigated) reportFailure();
+    }, reportFailure);
+  }
+
+  uploadCorrection(input: HTMLInputElement, documentType: string): void {
     if (!this.canResubmit()) {
       return;
     }
@@ -292,9 +292,7 @@ export class Login {
     const file = input.files?.item(0);
 
     if (!file || !documentType) {
-      this.correctionError.set(
-        'Choose a document type and a file.'
-      );
+      this.correctionError.set('Choose a document type and a file.');
       return;
     }
 
@@ -306,33 +304,20 @@ export class Login {
 
     const name = file.name.toLowerCase();
 
-    if (
-      !allowedExtensions.get(file.type)?.some(
-        extension => name.endsWith(extension)
-      )
-    ) {
-      this.correctionError.set(
-        'Choose a PDF, JPG or PNG file.'
-      );
+    if (!allowedExtensions.get(file.type)?.some((extension) => name.endsWith(extension))) {
+      this.correctionError.set('Choose a PDF, JPG or PNG file.');
       return;
     }
 
     if (file.size === 0 || file.size > 5 * 1024 * 1024) {
-      this.correctionError.set(
-        'Choose a non-empty file no larger than 5 MiB.'
-      );
+      this.correctionError.set('Choose a non-empty file no larger than 5 MiB.');
       return;
     }
 
     this.isUploadingCorrection.set(true);
 
     this.registrationApi
-      .uploadVerificationDocument(
-        application.id,
-        application.accessToken,
-        documentType,
-        file,
-      )
+      .uploadVerificationDocument(application.id, application.accessToken, documentType, file)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => {
@@ -343,8 +328,7 @@ export class Login {
         next: () => {
           // Ignore responses from invalid or changed sessions.
           if (
-            this.navigationSession.accessToken() !==
-            application.accessToken ||
+            this.navigationSession.accessToken() !== application.accessToken ||
             this.rejectedApplication() !== application ||
             !this.canResubmit()
           ) {
@@ -353,31 +337,23 @@ export class Login {
 
           input.value = '';
 
-          this.correctionMessage.set(
-            'Corrected document uploaded.'
-          );
+          this.correctionMessage.set('Corrected document uploaded.');
         },
 
         error: (response: unknown) => {
           // Do not let an old request affect the current session.
           if (
-            this.navigationSession.accessToken() !==
-            application.accessToken ||
+            this.navigationSession.accessToken() !== application.accessToken ||
             this.rejectedApplication() !== application
           ) {
             return;
           }
 
-          if (
-            response instanceof HttpErrorResponse &&
-            response.status === 401
-          ) {
+          if (response instanceof HttpErrorResponse && response.status === 401) {
             this.rejectedApplication.set(null);
             this.navigationSession.clear();
 
-            this.correctionError.set(
-              'Please sign in again to upload your correction.'
-            );
+            this.correctionError.set('Please sign in again to upload your correction.');
             return;
           }
 
@@ -385,9 +361,8 @@ export class Login {
             return;
           }
 
-          const message = response instanceof HttpErrorResponse
-            ? response.error?.error?.message
-            : undefined;
+          const message =
+            response instanceof HttpErrorResponse ? response.error?.error?.message : undefined;
 
           this.correctionError.set(
             typeof message === 'string' && message.trim()
@@ -397,8 +372,6 @@ export class Login {
         },
       });
   }
-
-
 
   resubmit(): void {
     if (!this.canResubmit()) {
@@ -427,16 +400,13 @@ export class Login {
       )
       .subscribe({
         next: (response) => {
-          if (
-            this.navigationSession.accessToken() !==
-            application.accessToken
-          ) {
+          if (this.navigationSession.accessToken() !== application.accessToken) {
             return;
           }
 
           if (response?.data?.status !== 'pending_verification') {
             this.resubmitError.set(
-              'We could not confirm resubmission. Sign in again to check your application status.'
+              'We could not confirm resubmission. Sign in again to check your application status.',
             );
             this.rejectedApplication.set(null);
             this.navigationSession.setError();
@@ -447,9 +417,7 @@ export class Login {
           this.correctionError.set(null);
           this.correctionMessage.set(null);
 
-          this.loginMessage.set(
-            this.getApplicationStatusMessage([response.data])
-          );
+          this.loginMessage.set(this.getApplicationStatusMessage([response.data]));
 
           this.navigationSession
             .refreshAccountContext()
@@ -458,29 +426,20 @@ export class Login {
         },
 
         error: (response: unknown) => {
-          if (
-            this.navigationSession.accessToken() !==
-            application.accessToken
-          ) {
+          if (this.navigationSession.accessToken() !== application.accessToken) {
             return;
           }
 
-          if (
-            response instanceof HttpErrorResponse &&
-            response.status === 401
-          ) {
+          if (response instanceof HttpErrorResponse && response.status === 401) {
             this.rejectedApplication.set(null);
             this.navigationSession.clear();
 
-            this.resubmitError.set(
-              'Please sign in again to resubmit your application.'
-            );
+            this.resubmitError.set('Please sign in again to resubmit your application.');
             return;
           }
 
-          const message = response instanceof HttpErrorResponse
-            ? response.error?.error?.message
-            : undefined;
+          const message =
+            response instanceof HttpErrorResponse ? response.error?.error?.message : undefined;
 
           this.resubmitError.set(
             typeof message === 'string' && message.trim()
@@ -491,17 +450,16 @@ export class Login {
       });
   }
 
-
   private getApplicationStatusMessage(applications: unknown[]): string {
     if (applications.length === 0) {
       return 'You do not have an organization application yet.';
     }
 
     const application = applications[0];
-    const status = application && typeof application === 'object'
-    && 'status' in application
-      ? application.status
-      : undefined;
+    const status =
+      application && typeof application === 'object' && 'status' in application
+        ? application.status
+        : undefined;
 
     switch (status) {
       case 'draft':
@@ -538,19 +496,13 @@ export class Login {
   readonly canContinueApplication = computed(() => {
     const context = this.applicationResume.context();
 
-    if (
-      !context ||
-      this.navigationSession.accessToken() !== context.accessToken
-    ) {
+    if (!context || this.navigationSession.accessToken() !== context.accessToken) {
       return false;
     }
 
     return context.draft === null
       ? this.permissions.canStartNewApplication()
-      : (
-        context.draft.status === 'draft' &&
-        this.permissions.canSubmitApplication()
-      );
+      : context.draft.status === 'draft' && this.permissions.canSubmitApplication();
   });
 
   continueApplication(): void {
@@ -558,5 +510,4 @@ export class Login {
       void this.router.navigateByUrl('/register');
     }
   }
-
 }
