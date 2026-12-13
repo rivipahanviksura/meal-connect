@@ -800,6 +800,59 @@ describe('CreateDonation', () => {
     );
   });
 
+  it('automatically updates the availability message when the start time is reached', () => {
+    const futureDonation: Donation = {
+      ...publishedDonation,
+      available_from: new Date(
+        Date.now() + 5000,
+      ).toISOString(),
+    };
+
+    component.donation.set(draftDonation);
+
+    api.publish.mockReturnValue(
+      of({ data: futureDonation }),
+    );
+
+    component.publish();
+
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('will be discoverable by NGOs from');
+
+    const notice = fixture.nativeElement.querySelector(
+      '.published-notice',
+    );
+
+    expect(notice.textContent).toContain(
+      'will be discoverable by NGOs from',
+    );
+
+    vi.advanceTimersByTime(4000);
+
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('will be discoverable by NGOs from');
+
+    vi.advanceTimersByTime(1000);
+
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('available to NGOs now');
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '.published-notice',
+      ).textContent,
+    ).toContain('available to NGOs now');
+  });
+
   it('shows immediate availability when the start time has passed', () => {
     const availableDonation: Donation = {
       ...publishedDonation,

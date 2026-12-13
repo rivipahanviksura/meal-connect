@@ -21,8 +21,11 @@ import {
   Validators,
 } from '@angular/forms';
 
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import {
+  takeUntilDestroyed,
+  toSignal,
+} from '@angular/core/rxjs-interop';
+import { finalize, interval, map } from 'rxjs';
 
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { DonationApi } from '../services/donation-api';
@@ -461,6 +464,13 @@ export class CreateDonation {
   );
 
 
+  private readonly currentTime = toSignal(
+    interval(1000).pipe(
+      map(() => Date.now()),
+    ),
+    { initialValue: Date.now() },
+  );
+
   readonly publishedAvailabilityMessage = computed(() => {
     const donation = this.donation();
 
@@ -472,7 +482,7 @@ export class CreateDonation {
       donation.available_from,
     );
 
-    if (startsAt > Date.now()) {
+    if (startsAt > this.currentTime()) {
       return (
         'Your donation is published and will be ' +
         'discoverable by NGOs from ' +
