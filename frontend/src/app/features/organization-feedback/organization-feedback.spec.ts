@@ -51,6 +51,17 @@ describe('OrganizationFeedback', () => {
       total_pages: data.length ? 1 : 0,
     },
   });
+  const uploadedDocument = {
+    document_id: 31,
+    document_type: 'registration_certificate',
+    content_type: 'application/pdf',
+    file_size_bytes: 11,
+  };
+  const submittedApplication = {
+    application_id: 22,
+    organization_id: 22,
+    status: 'pending_verification',
+  };
   function start() {
     fixture = TestBed.createComponent(OrganizationFeedback);
     component = fixture.componentInstance;
@@ -68,8 +79,8 @@ describe('OrganizationFeedback', () => {
     expire = vi.fn(() => false);
     api = {
       getMyApplications: vi.fn(() => of(response([summary]))),
-      uploadVerificationDocument: vi.fn(() => of({})),
-      resubmitApplication: vi.fn(() => of({ data: { status: 'pending_verification' } })),
+      uploadVerificationDocument: vi.fn(() => of({ data: uploadedDocument })),
+      resubmitApplication: vi.fn(() => of({ data: submittedApplication })),
     };
     await TestBed.configureTestingModule({
       imports: [OrganizationFeedback],
@@ -156,6 +167,24 @@ describe('OrganizationFeedback', () => {
       file,
     );
     expect(api.resubmitApplication).not.toHaveBeenCalled();
+    expect(component.feedbackMessage()).toContain('Corrected document uploaded');
+  });
+  it.each([
+    null,
+    {},
+    { data: { ...uploadedDocument, document_id: 0 } },
+    { data: { ...uploadedDocument, document_type: 'trade_licence' } },
+    { data: { ...uploadedDocument, content_type: 'image/png' } },
+    { data: { ...uploadedDocument, file_size_bytes: 12 } },
+  ])('rejects malformed or mismatched upload response %#', (result) => {
+    api.uploadVerificationDocument.mockReturnValue(of(result));
+    start();
+    const file = new File(['certificate'], 'certificate.pdf', { type: 'application/pdf' });
+    component.uploadCorrection(fileInput(file));
+    expect(component.feedbackMessage()).toBeNull();
+    expect(component.errorMessage()).toContain('upload could not be confirmed');
+    expect(component.canResubmit()).toBe(false);
+    expect(api.resubmitApplication).not.toHaveBeenCalled();
   });
   it('rejects unsupported, empty and oversized files', () => {
     start();
@@ -194,12 +223,29 @@ describe('OrganizationFeedback', () => {
   });
   it('rejects an unexpected resubmission response', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    api.resubmitApplication.mockReturnValue(of({ data: { status: 'rejected' } }));
+    api.resubmitApplication.mockReturnValue(
+      of({ data: { ...submittedApplication, status: 'rejected' } }),
+    );
     start();
     component.onResubmit();
     expect(component.feedbackMessage()).toBeNull();
     expect(component.application()).toBeNull();
     expect(component.errorMessage()).toContain('could not be confirmed');
+  });
+  it.each([
+    null,
+    { data: { status: 'pending_verification' } },
+    { data: { ...submittedApplication, application_id: 99 } },
+    { data: { ...submittedApplication, organization_id: 99 } },
+  ])('rejects unconfirmed resubmission response %#', (result) => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.resubmitApplication.mockReturnValue(of(result));
+    start();
+    component.onResubmit();
+    expect(component.feedbackMessage()).toBeNull();
+    expect(component.application()).toBeNull();
+    expect(component.errorMessage()).toContain('could not be confirmed');
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
   it('prevents duplicate requests while resubmission is pending', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);

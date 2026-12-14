@@ -40,6 +40,14 @@ function parseApplication(value: unknown, organizationId: number): ApplicantSumm
   };
 }
 
+function responseData(response: unknown): Record<string, unknown> | null {
+  if (!response || typeof response !== 'object' || !('data' in response)) return null;
+  const data = response.data;
+  return data && typeof data === 'object' && !Array.isArray(data)
+    ? (data as Record<string, unknown>)
+    : null;
+}
+
 @Component({
   selector: 'app-organization-feedback',
   imports: [RouterLink],
@@ -202,8 +210,24 @@ export class OrganizationFeedback implements OnInit {
         finalize(() => this.busy.set(false)),
       )
       .subscribe({
-        next: () => {
+        next: (response) => {
           if (!this.current(token, organizationId) || !this.canUpload()) return;
+          const data = responseData(response);
+          const documentId = data?.['document_id'];
+          if (
+            typeof documentId !== 'number' ||
+            !Number.isSafeInteger(documentId) ||
+            documentId <= 0 ||
+            data?.['document_type'] !== type ||
+            data?.['content_type'] !== file.type ||
+            data?.['file_size_bytes'] !== file.size
+          ) {
+            this.record.set(null);
+            this.errorMessage.set(
+              'Document upload could not be confirmed. Refresh status and check your documents before retrying.',
+            );
+            return;
+          }
           input.value = '';
           this.feedbackMessage.set(
             'Corrected document uploaded. Upload any remaining corrections before resubmitting.',
@@ -233,7 +257,12 @@ export class OrganizationFeedback implements OnInit {
         next: (response) => {
           if (!this.current(token, organizationId)) return;
           this.record.set(null);
-          if (response?.data?.status !== 'pending_verification') {
+          const data = responseData(response);
+          if (
+            data?.['application_id'] !== app.application_id ||
+            data?.['organization_id'] !== organizationId ||
+            data?.['status'] !== 'pending_verification'
+          ) {
             this.errorMessage.set(
               'Resubmission could not be confirmed. Refresh status before trying again.',
             );
