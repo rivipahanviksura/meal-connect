@@ -89,16 +89,22 @@ def get_donation_listing_detail(
 @router.patch(
     "/{donation_id}",
     response_model=DonationResponse,
-    dependencies=[Depends(require_roles(UserRole.business_staff))],
 )
 def edit_donation(
     donation_id: DonationId,
     payload: DonationUpdate,
+    current_user: User = Depends(require_roles(UserRole.business_staff)),
     organization: Organization = Depends(get_current_organization),
     db: Session = Depends(get_db),
 ):
     return {
-        "data": update_donation(db, donation_id, organization.organization_id, payload)
+        "data": update_donation(
+            db,
+            donation_id,
+            organization.organization_id,
+            payload,
+            changed_by_user_id=current_user.user_id,
+        )
     }
 
 
