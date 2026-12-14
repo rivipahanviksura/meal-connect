@@ -1,0 +1,136 @@
+<main class="donation-detail-page">
+  <h1>Donation Details</h1>
+
+  @if (loading()) {
+    <p class="loading-message" role="status">
+      Loading donation details...
+    </p>
+  }
+
+  @if (errorMessage()) {
+    <p class="error-message" role="alert">
+      {{ errorMessage() }}
+    </p>
+  }
+
+  @if (successMessage()) {
+    <p class="success-message" role="status">
+      {{ successMessage() }}
+    </p>
+  }
+
+  @if (donation(); as item) {
+    <section class="donation-card">
+      <header class="donation-header">
+        <h2>{{ item.title }}</h2>
+
+        <span
+          class="status-badge"
+          [attr.data-status]="item.status"
+        >
+          {{ item.status }}
+        </span>
+      </header>
+
+      <dl class="donation-information">
+        <div class="detail-item">
+          <dt>Donation ID</dt>
+          <dd>{{ item.donation_id }}</dd>
+        </div>
+
+        <div class="detail-item">
+          <dt>Organization ID</dt>
+          <dd>{{ item.organization_id }}</dd>
+        </div>
+
+        <div class="detail-item">
+          <dt>Allocated Quantity</dt>
+          <dd>{{ item.allocated_quantity }}</dd>
+        </div>
+
+        <div class="detail-item">
+          <dt>Pickup Deadline</dt>
+          <dd>
+            {{ item.pickup_deadline | date:'medium':'+0530' }}
+          </dd>
+        </div>
+      </dl>
+
+      <app-food-safety
+        context="detail"
+        [storageInstructions]="item.storage_instructions"
+        [allergenInfo]="item.allergen_info"
+      ></app-food-safety>
+
+      @if (editing() && canEdit()) {
+        <section class="edit-section">
+          <h3>Edit Donation</h3>
+
+          <form (ngSubmit)="saveDonation()">
+            <div class="form-group">
+              <label for="donation-title">
+                Donation Title
+              </label>
+
+              <input
+                id="donation-title"
+                name="title"
+                type="text"
+                required
+                maxlength="180"
+                [ngModel]="editTitle()"
+                (ngModelChange)="editTitle.set($event)"
+                [disabled]="saving() || loading()"
+              />
+            </div>
+
+            <div class="form-actions">
+              <button
+                type="button"
+                class="secondary-button"
+                [disabled]="saving()"
+                (click)="stopEditing()"
+              >
+                Discard Changes
+              </button>
+
+              <button
+                type="submit"
+                class="primary-button"
+                [disabled]="
+                  saving() ||
+                  loading() ||
+                  !editTitle().trim()
+                "
+              >
+                @if (saving()) {
+                  Saving...
+                } @else {
+                  Save Changes
+                }
+              </button>
+            </div>
+          </form>
+        </section>
+      }
+
+      @if (!editing() && !saving() && !loading()) {
+        <app-donation-owner-actions
+          [donation]="item"
+          [availability]="availability()"
+          (editRequested)="startEditing($event)"
+          (donationCancelled)="onDonationCancelled($event)"
+          (refreshRequested)="loadDonation()"
+        />
+      }
+    </section>
+  } @else if (!loading()) {
+    <button
+      type="button"
+      class="secondary-button"
+      (click)="loadDonation()"
+    >
+      Retry
+    </button>
+  }
+</main>
