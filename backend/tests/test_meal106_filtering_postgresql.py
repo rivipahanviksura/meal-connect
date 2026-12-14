@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -6,7 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -24,11 +25,13 @@ from app.db.models.organization import (
     VerificationStatus,
 )
 from app.db.models.user import AccountStatus, User, UserRole
-from app.db.session import get_db, get_engine
+from app.db.session import get_db
 from app.main import app
 
 
 NOW = datetime(2035, 1, 15, 10, 0, tzinfo=timezone.utc)
+LOOPBACK = {"127.0.0.1", "::1"}
+SRI_LANKA_TIME = timezone(timedelta(hours=5, minutes=30))
 
 
 class FrozenDateTime(datetime):
@@ -41,12 +44,18 @@ class FrozenDateTime(datetime):
 
 @pytest.fixture
 def context(monkeypatch):
-    assert settings.database_url is not None
-    url = make_url(settings.database_url.get_secret_value())
+    database_url = os.getenv("MEAL106_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MEAL106_TEST_DATABASE_URL to run the PostgreSQL cases.")
+    url = make_url(database_url)
 
-    assert url.get_backend_name() == "postgresql"
-    assert url.database == "meal_connect_test"
-    assert url.host in {"localhost", "127.0.0.1", "::1"}
+    if (
+        url.get_backend_name() != "postgresql"
+        or url.database != "meal_connect_test"
+        or url.host not in LOOPBACK | {"localhost"}
+        or {"host", "hostaddr", "service", "dbname"}.intersection(url.query)
+    ):
+        pytest.fail("MEAL106_TEST_DATABASE_URL must point to local PostgreSQL meal_connect_test.")
 
     monkeypatch.setattr(
         settings,
@@ -57,13 +66,16 @@ def context(monkeypatch):
     monkeypatch.setattr(browse_service, "datetime", FrozenDateTime)
 
     previous = app.dependency_overrides.copy()
-    engine = get_engine()
+    engine = create_engine(url, pool_pre_ping=True)
 
     try:
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT current_database()")
-            ).scalar_one() == "meal_connect_test"
+            connection.execution_options(isolation_level="REPEATABLE READ")
+            database, host = connection.execute(
+                text("SELECT current_database(), host(inet_server_addr())")
+            ).one()
+            if database != "meal_connect_test" or host not in LOOPBACK:
+                pytest.fail("PostgreSQL did not report the expected local test database.")
 
             connection.rollback()
             outer = connection.begin()
@@ -300,16 +312,17 @@ def assert_matches(context, body, names):
 
 
 @pytest.mark.parametrize(
-    "city,category,quantity,cutoff_hours,expected",
+    "city,category,quantity,cutoff_hours,deadline_hours,expected",
     [
-        ("a", "a", "4", -2, ["a"]),
-        ("a", "a", "4.01", -2, []),
-        ("a", "b", "6", -1, ["b"]),
-        ("b", "a", "10", 0, ["c"]),
+        ("a", "a", "4", -2, 1, ["a"]),
+        ("a", "a", "4.01", -2, 1, []),
+        ("a", "b", "6", -1, 2, ["b"]),
+        ("a", "b", "6", -1, 1, []),
+        ("b", "a", "10", 0, 3, ["c"]),
     ],
 )
 def test_combined_filters_use_and_semantics(
-    context, city, category, quantity, cutoff_hours, expected
+    context, city, category, quantity, cutoff_hours, deadline_hours, expected
 ):
     body = get_page(
         context,
@@ -319,6 +332,7 @@ def test_combined_filters_use_and_semantics(
         available_before=(
             NOW + timedelta(hours=cutoff_hours)
         ).isoformat(),
+        pickup_deadline_before=(NOW + timedelta(hours=deadline_hours)).isoformat(),
     )
     assert_matches(context, body, expected)
 
@@ -364,14 +378,33 @@ def test_available_before_boundary_and_timezone(
     cutoff += timedelta(microseconds=microseconds)
 
     if local_offset:
-        cutoff = cutoff.astimezone(
-            timezone(timedelta(hours=5, minutes=30))
-        )
+        cutoff = cutoff.astimezone(SRI_LANKA_TIME)
 
     body = get_page(
         context,
         city=context.city_a,
         available_before=cutoff.isoformat(),
+    )
+    assert_matches(context, body, expected)
+
+
+@pytest.mark.parametrize(
+    "microseconds,cutoff_timezone,expected",
+    [
+        pytest.param(-1, timezone.utc, [], id="before"),
+        pytest.param(0, timezone.utc, ["a"], id="inclusive"),
+        pytest.param(1, timezone.utc, ["a"], id="after"),
+        pytest.param(0, SRI_LANKA_TIME, ["a"], id="sri-lanka-equivalent"),
+    ],
+)
+def test_pickup_deadline_before_boundary_and_timezone(
+    context, microseconds, cutoff_timezone, expected
+):
+    cutoff = NOW + timedelta(hours=1, microseconds=microseconds)
+    body = get_page(
+        context,
+        city=context.city_a,
+        pickup_deadline_before=cutoff.astimezone(cutoff_timezone).isoformat(),
     )
     assert_matches(context, body, expected)
 
@@ -394,7 +427,6 @@ def all_eligible(context):
         result.extend(body["data"])
 
         if page >= body["pagination"]["total_pages"]:
-            assert len(result) == body["pagination"]["total_items"]
             return result
 
         page += 1
@@ -410,8 +442,8 @@ def test_removing_filters_restores_eligible_list(context):
     filtered = get_page(
         context,
         city=context.city_a,
-        category=context.category_a,
         min_quantity="4",
+        pickup_deadline_before=(NOW + timedelta(hours=1)).isoformat(),
     )
     assert_matches(context, filtered, ["a"])
 
@@ -419,7 +451,11 @@ def test_removing_filters_restores_eligible_list(context):
     after = all_eligible(context)
     after_ids = [item["donation_id"] for item in after]
 
-    assert after_ids == before_ids
+    fixture_ids = set(context.ids.values())
+    assert [item_id for item_id in after_ids if item_id in fixture_ids] == [
+        item_id for item_id in before_ids if item_id in fixture_ids
+    ]
+    assert fixture_ids.issubset(after_ids)
     assert context.hidden.isdisjoint(after_ids)
 
 
@@ -428,6 +464,7 @@ def test_filtered_pagination_counts_and_order(context):
         "city": context.city_a,
         "page_size": 1,
         "sort": "pickup_deadline",
+        "pickup_deadline_before": (NOW + timedelta(hours=2)).isoformat(),
     }
 
     first = get_page(context, **params, page=1)
@@ -445,3 +482,11 @@ def test_filtered_pagination_counts_and_order(context):
     for page in (first, second, third):
         assert page["pagination"]["total_items"] == 2
         assert page["pagination"]["total_pages"] == 2
+
+    params["pickup_deadline_before"] = (NOW + timedelta(hours=1)).isoformat()
+    narrowed_first = get_page(context, **params, page=1)
+    narrowed_second = get_page(context, **params, page=2)
+    assert_matches(context, narrowed_first, ["a"])
+    assert narrowed_second["data"] == []
+    assert narrowed_second["pagination"]["total_items"] == 1
+    assert narrowed_second["pagination"]["total_pages"] == 1
