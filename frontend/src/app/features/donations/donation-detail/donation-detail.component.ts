@@ -1,3 +1,4 @@
+import { FoodSafety } from '../../../shared/food-safety/food-safety';
 import {
   Component,
   ChangeDetectionStrategy,
@@ -42,6 +43,7 @@ import {
     DatePipe,
     FormsModule,
     DonationOwnerActionsComponent,
+    FoodSafety,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './donation-detail.component.html',

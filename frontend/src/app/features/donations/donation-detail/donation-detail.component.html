@@ -56,6 +56,12 @@
         </div>
       </dl>
 
+      <app-food-safety
+        context="detail"
+        [storageInstructions]="item.storage_instructions"
+        [allergenInfo]="item.allergen_info"
+      ></app-food-safety>
+
       @if (editing() && canEdit()) {
         <section class="edit-section">
           <h3>Edit Donation</h3>
