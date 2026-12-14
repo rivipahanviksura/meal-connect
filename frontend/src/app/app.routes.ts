@@ -38,15 +38,17 @@ export const routes: Routes = [
         path: 'donations/create',
         title: 'Create Donation | Meal Connect',
         loadComponent: () =>
-          import('./features/donations/create-donation/create-donation')
-            .then(m => m.CreateDonation),
+          import('./features/donations/create-donation/create-donation').then(
+            (m) => m.CreateDonation,
+          ),
       },
       {
         path: 'donations/:id',
         title: 'Donation Details | Meal Connect',
         loadComponent: () =>
-          import('./features/donations/donation-detail/donation-detail.component')
-            .then(m => m.DonationDetailComponent),
+          import('./features/donations/donation-detail/donation-detail.component').then(
+            (m) => m.DonationDetailComponent,
+          ),
       },
       {
         path: 'donations',
@@ -164,13 +166,19 @@ export const routes: Routes = [
     path: 'organization/verification',
     title: 'Verification Status | Meal Connect',
     canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-view')],
-    loadComponent: unavailableFeature,
+    loadComponent: () =>
+      import('./features/organization-feedback/organization-feedback').then(
+        (m) => m.OrganizationFeedback,
+      ),
   },
   {
     path: 'organization/documents',
-    title: 'Organization Documents | Meal Connect',
+    title: 'Documents / Resubmission | Meal Connect',
     canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-edit')],
-    loadComponent: unavailableFeature,
+    loadComponent: () =>
+      import('./features/organization-feedback/organization-feedback').then(
+        (m) => m.OrganizationFeedback,
+      ),
   },
 
   // Access denied
