@@ -34,6 +34,7 @@ from app.services.donation_availability import (
 
 
 NOW = datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc)
+LOOPBACK = {"127.0.0.1", "::1"}
 
 
 class FrozenDateTime(datetime):
@@ -54,7 +55,8 @@ def db():
     if (
         url.get_backend_name() != "postgresql"
         or url.database != "meal_connect_test"
-        or url.host not in {"localhost", "127.0.0.1", "::1"}
+        or url.host not in LOOPBACK | {"localhost"}
+        or {"host", "hostaddr", "service", "dbname"}.intersection(url.query)
     ):
         pytest.fail("MEAL221_TEST_DATABASE_URL must point to local PostgreSQL meal_connect_test.")
 
@@ -62,9 +64,11 @@ def db():
 
     try:
         with engine.connect() as connection:
-            database = connection.execute(text("SELECT current_database()")).scalar_one()
-            if database != "meal_connect_test":
-                pytest.fail("PostgreSQL reported a database other than meal_connect_test.")
+            database, host = connection.execute(
+                text("SELECT current_database(), host(inet_server_addr())")
+            ).one()
+            if database != "meal_connect_test" or host not in LOOPBACK:
+                pytest.fail("PostgreSQL did not report the expected local test database.")
 
             connection.rollback()
             outer = connection.begin()
