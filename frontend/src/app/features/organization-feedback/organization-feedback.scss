@@ -1,0 +1,83 @@
+:host {
+  display: block;
+  color: #1e293b;
+}
+.feedback {
+  max-width: 840px;
+  margin: auto;
+  padding: clamp(16px, 3vw, 32px);
+}
+header {
+  margin-bottom: 20px;
+}
+h1 {
+  font-size: clamp(1.35rem, 3vw, 1.8rem);
+  margin: 6px 0;
+}
+h2 {
+  font-size: 1.2rem;
+}
+.eyebrow {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #166534;
+}
+.panel,
+.notice {
+  border: 1px solid #dce4e8;
+  border-radius: 10px;
+  padding: 18px;
+  margin-top: 16px;
+  background: #fff;
+}
+.notice {
+  color: #166534;
+  background: #f0fdf4;
+}
+.error {
+  color: #991b1b;
+  background: #fef2f2;
+}
+.review-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+fieldset {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #dce4e8;
+  border-radius: 8px;
+  padding: 14px;
+  margin: 16px 0;
+  min-width: 0;
+}
+label {
+  font-weight: 600;
+}
+select,
+input {
+  max-width: 100%;
+  padding: 8px;
+}
+button {
+  background: #166534;
+  color: white;
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 15px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid #15803d;
+  outline-offset: 3px;
+}
+a {
+  color: #166534;
+}
