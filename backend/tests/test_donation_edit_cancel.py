@@ -118,6 +118,7 @@ def test_edit_donation_success():
         donation_id=1,
         organization_id=10,
         data=data,
+        changed_by_user_id=5,
     )
 
     assert result.title == "Updated Rice Packets"
@@ -140,6 +141,7 @@ def test_edit_collected_donation_blocked():
             donation_id=1,
             organization_id=10,
             data=data,
+            changed_by_user_id=5,
         )
 
     assert error.value.status_code == 409
@@ -180,6 +182,7 @@ def test_other_business_donation_not_found():
             donation_id=1,
             organization_id=99,
             data=data,
+            changed_by_user_id=5,
         )
 
     assert error.value.status_code == 404
@@ -226,6 +229,7 @@ def test_edit_quantity_after_allocation_blocked():
             donation_id=1,
             organization_id=10,
             data=data,
+            changed_by_user_id=5,
         )
 
     assert error.value.status_code == 409
@@ -462,6 +466,7 @@ def test_edit_invalid_pickup_deadline_blocked():
             donation_id=1,
             organization_id=10,
             data=data,
+            changed_by_user_id=5,
         )
 
     assert error.value.status_code == 409

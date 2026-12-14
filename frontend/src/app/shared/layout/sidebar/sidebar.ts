@@ -1,14 +1,21 @@
-
 import { Component, computed, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
-import type {
-  NavigationAccount
-} from '../../../core/models/navigation-account';
+import type { NavigationAccount } from '../../../core/models/navigation-account';
+
+import {
+  canAccessAdminFeatures,
+  canAccessRestaurantFeatures,
+  canAccessNgoFeatures,
+  canViewApplication,
+  canEditApplication,
+  canStartApplication,
+} from '../../../core/permissions/navigation-permissions';
 
 interface NavigationItem {
   label: string;
   path: string;
+  queryParams?: { tab: string };
 }
 
 const RESTAURANT_NAV: NavigationItem[] = [
@@ -17,7 +24,6 @@ const RESTAURANT_NAV: NavigationItem[] = [
   { label: 'Create Donation', path: '/restaurant/donations/create' },
   { label: 'Donation Requests', path: '/restaurant/requests' },
   { label: 'Pickup Verification / Handover', path: '/restaurant/pickups' },
-  { label: 'Organization Profile', path: '/organization/profile' }
 ];
 
 const NGO_NAV: NavigationItem[] = [
@@ -26,32 +32,30 @@ const NGO_NAV: NavigationItem[] = [
   { label: 'My Donation Requests', path: '/ngo/requests' },
   { label: 'Approved Requests / Pickup PINs', path: '/ngo/pickups' },
   { label: 'Distribution Records', path: '/ngo/distributions' },
-  { label: 'Organization Profile', path: '/organization/profile' }
 ];
 
 const ADMIN_NAV: NavigationItem[] = [
   { label: 'Admin Dashboard', path: '/admin/dashboard' },
-  { label: 'Pending Organization Applications', path: '/admin/applications' },
-  { label: 'Verification Document Review', path: '/admin/documents' },
-  { label: 'Approve / Reject Organizations', path: '/admin/verifications' },
-  { label: 'Verification History', path: '/admin/history' }
+  { label: 'Organizations', path: '/admin/dashboard', queryParams: { tab: 'organizations' } },
+  { label: 'User Accounts', path: '/admin/dashboard', queryParams: { tab: 'accounts' } },
+  { label: 'Donations', path: '/admin/dashboard', queryParams: { tab: 'donations' } },
+  { label: 'Donation Requests', path: '/admin/dashboard', queryParams: { tab: 'requests' } },
 ];
 
-const APPLICANT_NAV: NavigationItem[] = [
+const APPLICATION_NAV: NavigationItem[] = [
   { label: 'Organization Profile', path: '/organization/profile' },
-  { label: 'Verification Status', path: '/organization/verification' }
+  { label: 'Verification Status', path: '/organization/verification' },
 ];
 
-const EDITABLE_APPLICANT_NAV: NavigationItem[] = [
-  ...APPLICANT_NAV,
-  { label: 'Documents / Resubmission', path: '/organization/documents' }
+const APPLICATION_EDIT_NAV: NavigationItem[] = [
+  { label: 'Documents / Resubmission', path: '/organization/documents' },
 ];
 
 @Component({
   selector: 'app-sidebar',
   imports: [RouterLink, RouterLinkActive],
   templateUrl: './sidebar.html',
-  styleUrl: './sidebar.scss'
+  styleUrl: './sidebar.scss',
 })
 export class Sidebar {
   readonly account = input<NavigationAccount | null>(null);
@@ -63,45 +67,36 @@ export class Sidebar {
       return [];
     }
 
-    if (account.role === 'admin') {
-      return ADMIN_NAV;
+    if (canAccessAdminFeatures(account)) {
+      return [...ADMIN_NAV];
     }
 
-    if (
-      account.role !== 'business_staff' &&
-      account.role !== 'ngo_staff'
-    ) {
-      return [];
+    const items: NavigationItem[] = [];
+
+    if (canAccessRestaurantFeatures(account)) {
+      items.push(...RESTAURANT_NAV);
     }
 
-    // Do not show protected links until the organization is
-    // approved and its membership is active.
-    if (
-      account.verificationStatus === 'approved' &&
-      account.membershipActive === true &&
-      account.organizationId != null
-    ) {
-      return account.role === 'business_staff'
-        ? RESTAURANT_NAV
-        : NGO_NAV;
+    if (canAccessNgoFeatures(account)) {
+      items.push(...NGO_NAV);
     }
 
-    // Pending/rejected/draft applicants can use only
-    // the permitted account and verification navigation.
-    if (
-      account.verificationStatus === 'draft' ||
-      account.verificationStatus === 'rejected'
-    ) {
-      return EDITABLE_APPLICANT_NAV;
+    if (canViewApplication(account)) {
+      items.push(...APPLICATION_NAV);
     }
 
-    if (account.verificationStatus === 'pending') {
-      return APPLICANT_NAV;
+    if (canEditApplication(account)) {
+      items.push(...APPLICATION_EDIT_NAV);
     }
 
-    // Suspended or incomplete verification data: no protected
-    // operations, and no editable application links.
-    return [];
+    if (canStartApplication(account)) {
+      items.push({
+        label: 'Start Organization Application',
+        path: '/login',
+      });
+    }
+
+    return items;
   });
 
   readonly visible = computed(() => this.items().length > 0);
