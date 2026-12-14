@@ -5,6 +5,9 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Start with 00. Requires a local test backend and allow_test_writes=true. Creates committed synthetic applicants and drafts. Does not approve organizations or test approved-user donation behavior. No automatic cleanup. See README."
   },
+  "protocolProfileBehavior": {
+    "followRedirects": false
+  },
   "auth": {
     "type": "noauth"
   },
@@ -14,12 +17,14 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "const base = pm.environment.get('base_url');",
-          "if (!/^http:\\/\\/(localhost|127\\.0\\.0\\.1):[0-9]+$/.test(base || '')) {",
-          "  throw new Error('Set base_url to the local TEST backend, without a trailing slash.');",
-          "}",
-          "if (pm.environment.get('allow_test_writes') !== 'true') {",
-          "  throw new Error('Confirm backend uses meal_connect_test, then set allow_test_writes=true.');",
+          "const base = pm.environment.get('base_url') || '';",
+          "const target = pm.variables.replaceIn(pm.request.url.toString());",
+          "if (!/^http:\\/\\/(localhost|127\\.0\\.0\\.1):[0-9]{1,5}$/.test(base)",
+          "    || !target.startsWith(base + '/api/v1/')",
+          "    || pm.environment.get('allow_test_writes') !== 'true') {",
+          "  console.error('MEAL-172 blocked: verify the local test backend and enable test writes.');",
+          "  pm.execution.setNextRequest(null);",
+          "  pm.execution.skipRequest();",
           "}"
         ]
       }
@@ -48,6 +53,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
+              "[\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
               "const id = pm.variables.replaceIn('{{$randomUUID}}').replace(/-/g, '');",
               "const pwd = pm.variables.replaceIn('{{$randomUUID}}') + pm.variables.replaceIn('{{$randomUUID}}');",
               "pm.environment.set('run_id', id);",
@@ -74,7 +80,11 @@
               "  });",
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});",
-              "pm.test('Healthy service',()=>pm.expect(pm.response.json().status).to.eql('ok'));"
+              "pm.test('Healthy service',()=>pm.expect(pm.response.json().status).to.eql('ok'));",
+              "if (pm.response.code !== 200) {",
+              "  [\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
+              "  pm.execution.setNextRequest(null);",
+              "}"
             ]
           }
         }
@@ -115,8 +125,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('run_id')) throw new Error('Missing run_id; run the preceding setup request.');",
-              "if (!pm.environment.get('qa_password')) throw new Error('Missing qa_password; run the preceding setup request.');"
+              "const missing = [\"business_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -139,6 +153,10 @@
               " const d=pm.response.json().data;",
               " pm.test('Assigned account role',()=>pm.expect(d.role).to.eql('business_staff'));",
               " pm.test('Positive user ID',()=>pm.expect(d.user_id).to.be.above(0));",
+              "}",
+              "if (pm.response.code !== 201) {",
+              "  [\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
+              "  pm.execution.setNextRequest(null);",
               "}"
             ]
           }
@@ -203,6 +221,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"business_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -241,8 +273,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('run_id')) throw new Error('Missing run_id; run the preceding setup request.');",
-              "if (!pm.environment.get('qa_password')) throw new Error('Missing qa_password; run the preceding setup request.');"
+              "const missing = [\"ngo_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -265,6 +301,10 @@
               " const d=pm.response.json().data;",
               " pm.test('Assigned account role',()=>pm.expect(d.role).to.eql('ngo_staff'));",
               " pm.test('Positive user ID',()=>pm.expect(d.user_id).to.be.above(0));",
+              "}",
+              "if (pm.response.code !== 201) {",
+              "  [\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
+              "  pm.execution.setNextRequest(null);",
               "}"
             ]
           }
@@ -329,6 +369,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -388,6 +442,20 @@
               "  });",
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         }
@@ -451,6 +519,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -510,6 +592,20 @@
               "  });",
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         }
@@ -573,6 +669,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -632,6 +742,20 @@
               "  });",
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         }
@@ -695,6 +819,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -733,8 +871,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('business_email')) throw new Error('Missing business_email; run the preceding setup request.');",
-              "if (!pm.environment.get('qa_password')) throw new Error('Missing qa_password; run the preceding setup request.');"
+              "const missing = [\"business_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -758,6 +900,10 @@
               " const d=pm.response.json().data;",
               " pm.test('Bearer token returned',()=>{pm.expect(d.token_type).to.eql('bearer');pm.expect(d.access_token).to.be.a('string').and.not.empty;});",
               " pm.environment.set('business_token', d.access_token);",
+              "}",
+              "if (pm.response.code !== 200) {",
+              "  [\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
+              "  pm.execution.setNextRequest(null);",
               "}"
             ]
           }
@@ -799,8 +945,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('ngo_email')) throw new Error('Missing ngo_email; run the preceding setup request.');",
-              "if (!pm.environment.get('qa_password')) throw new Error('Missing qa_password; run the preceding setup request.');"
+              "const missing = [\"ngo_email\", \"qa_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -824,6 +974,64 @@
               " const d=pm.response.json().data;",
               " pm.test('Bearer token returned',()=>{pm.expect(d.token_type).to.eql('bearer');pm.expect(d.access_token).to.be.a('string').and.not.empty;});",
               " pm.environment.set('ngo_token', d.access_token);",
+              "}",
+              "if (pm.response.code !== 200) {",
+              "  [\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
+              "  pm.execution.setNextRequest(null);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 NGO account context",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/me",
+        "description": "Read account context for a synthetic unverified NGO.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{ngo_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('NGO account context is active', () => {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(data.role).to.eql('ngo_staff');",
+              "  pm.expect(data.is_active).to.eql(true);",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
               "}"
             ]
           }
@@ -888,6 +1096,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\", \"wrong_password\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -935,6 +1157,13 @@
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});"
             ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
           }
         }
       ]
@@ -991,6 +1220,13 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
         }
       ]
     },
@@ -1036,8 +1272,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('business_token')) throw new Error('Missing business_token; run the preceding setup request.');",
-              "if (!pm.environment.get('run_id')) throw new Error('Missing run_id; run the preceding setup request.');"
+              "const missing = [\"business_email\", \"business_token\", \"run_id\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -1056,7 +1296,11 @@
               "  });",
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});",
-              "if(pm.response.code===201){const d=pm.response.json().data;pm.environment.set('business_application_id',d.application_id);pm.test('Draft created',()=>pm.expect(d.status).to.eql('draft'));}"
+              "if(pm.response.code===201){const d=pm.response.json().data;pm.environment.set('business_application_id',d.application_id);pm.test('Draft created',()=>pm.expect(d.status).to.eql('draft'));}",
+              "if (pm.response.code !== 201) {",
+              "  [\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
+              "  pm.execution.setNextRequest(null);",
+              "}"
             ]
           }
         }
@@ -1091,8 +1335,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('business_token')) throw new Error('Missing business_token; run the preceding setup request.');",
-              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+              "const missing = [\"business_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -1182,6 +1430,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"business_email\", \"business_token\", \"run_id\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -1214,8 +1476,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('business_token')) throw new Error('Missing business_token; run the preceding setup request.');",
-              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+              "const missing = [\"business_application_id\", \"business_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -1315,6 +1581,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"business_application_id\", \"business_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -1360,8 +1640,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('ngo_token')) throw new Error('Missing ngo_token; run the preceding setup request.');",
-              "if (!pm.environment.get('run_id')) throw new Error('Missing run_id; run the preceding setup request.');"
+              "const missing = [\"ngo_email\", \"ngo_token\", \"run_id\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -1380,7 +1664,11 @@
               "  });",
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});",
-              "if(pm.response.code===201){const d=pm.response.json().data;pm.environment.set('ngo_application_id',d.application_id);pm.test('Draft created',()=>pm.expect(d.status).to.eql('draft'));}"
+              "if(pm.response.code===201){const d=pm.response.json().data;pm.environment.set('ngo_application_id',d.application_id);pm.test('Draft created',()=>pm.expect(d.status).to.eql('draft'));}",
+              "if (pm.response.code !== 201) {",
+              "  [\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));",
+              "  pm.execution.setNextRequest(null);",
+              "}"
             ]
           }
         }
@@ -1415,8 +1703,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('ngo_token')) throw new Error('Missing ngo_token; run the preceding setup request.');",
-              "if (!pm.environment.get('ngo_application_id')) throw new Error('Missing ngo_application_id; run the preceding setup request.');"
+              "const missing = [\"ngo_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -1506,6 +1798,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_email\", \"ngo_token\", \"run_id\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -1538,8 +1844,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('ngo_token')) throw new Error('Missing ngo_token; run the preceding setup request.');",
-              "if (!pm.environment.get('ngo_application_id')) throw new Error('Missing ngo_application_id; run the preceding setup request.');"
+              "const missing = [\"ngo_application_id\", \"ngo_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -1639,6 +1949,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_application_id\", \"ngo_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -1671,8 +1995,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('ngo_token')) throw new Error('Missing ngo_token; run the preceding setup request.');",
-              "if (!pm.environment.get('business_application_id')) throw new Error('Missing business_application_id; run the preceding setup request.');"
+              "const missing = [\"business_application_id\", \"ngo_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         },
@@ -1749,7 +2077,12 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.environment.get('business_token')) throw new Error('Missing business_token; run the preceding setup request.');",
+              "const missing = [\"business_token\", \"run_id\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}",
               "pm.environment.set('available_from',new Date(Date.now()-60000).toISOString());",
               "pm.environment.set('pickup_deadline',new Date(Date.now()+7200000).toISOString());"
             ]
@@ -1838,6 +2171,20 @@
               "});"
             ]
           }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
         }
       ]
     },
@@ -1885,6 +2232,13 @@
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
               "});"
             ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
           }
         }
       ]
@@ -1938,7 +2292,22 @@
               "    if (value) pm.expect(body.includes(value), 'secret value echoed').to.eql(false);",
               "  });",
               "  pm.expect(body.includes('\"password_hash\"')).to.eql(false);",
-              "});"
+              "});",
+              "[\"run_id\", \"qa_password\", \"wrong_password\", \"business_email\", \"ngo_email\", \"business_token\", \"ngo_token\", \"business_application_id\", \"ngo_application_id\"].forEach(key => pm.environment.unset(key));"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const missing = [\"ngo_token\"].filter(key => !pm.environment.get(key));",
+              "if (missing.length) {",
+              "  console.error('MEAL-172 stopped: missing setup data for ' + missing.join(', '));",
+              "  pm.execution.setNextRequest(null);",
+              "  pm.execution.skipRequest();",
+              "}"
             ]
           }
         }

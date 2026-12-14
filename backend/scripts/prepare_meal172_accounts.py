@@ -19,6 +19,9 @@ from app.db.models.organization import (
 )
 
 
+LOOPBACK = {"127.0.0.1", "::1"}
+
+
 def main():
     run_id = uuid4().hex
     credentials = {}
@@ -29,19 +32,20 @@ def main():
 
         if (
             connection_url.get_backend_name() != "postgresql"
-            or connection_url.host not in {"localhost", "127.0.0.1", "::1"}
+            or connection_url.host not in LOOPBACK | {"localhost"}
+            or {"host", "hostaddr", "service", "dbname"}.intersection(connection_url.query)
             or connection_url.database != "meal_connect_test"
         ):
             raise RuntimeError(
                 "Refused: use local PostgreSQL meal_connect_test only."
             )
 
-        database_name = session.execute(
-            text("SELECT current_database()")
-        ).scalar_one()
+        database_name, host = session.execute(
+            text("SELECT current_database(), host(inet_server_addr())")
+        ).one()
 
-        if database_name != "meal_connect_test":
-            raise RuntimeError("Unexpected database; nothing created.")
+        if database_name != "meal_connect_test" or host not in LOOPBACK:
+            raise RuntimeError("Expected the local test database; nothing created.")
 
         fixtures = [
             (

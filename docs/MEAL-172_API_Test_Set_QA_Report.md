@@ -1,165 +1,50 @@
-**MEAL-172 — Reusable API Test Set QA Report**
-
-
-
-Date: 29 November 2026
-
-
-
-**Requirement**
-
-
-
-Provide positive and negative API requests using environment
-
-variables for base URLs and tokens, without hard-coded secrets.
-
-
-
-**Local execution results**
-
-
-
-| Collection | Requests | Passed assertions | Failed | Errors |
-
-|---|---:|---:|---:|---:|
-
-| Core API checks | 31 | 117 | 0 | 0 |
-
-| Approved-account checks | 14 | 47 | 0 | 0 |
-
-| Total | 45 | 164 | 0 | 0 |
-
-
-
-Results were observed in the user's local Postman Desktop runs.
-
-These are local results, not CI results.
-
-
-
-**Coverage**
-
-
-
-\- Business and NGO registration and login.
-
-\- Duplicate registration and invalid registration inputs.
-
-\- Missing authentication and invalid tokens.
-
-\- Application drafts, own status and application access restrictions.
-
-\- Pending organization restrictions and admin access denial.
-
-\- Donation creation validation.
-
-\- Draft donation creation, owner read, edit and cancellation.
-
-\- Approved NGO browsing and invalid query parameters.
-
-\- Expected HTTP statuses, error envelopes and sensitive-input checks.
-
-
-
-**Repeatability**
-
-
-
-\- Import the supplied collection and blank environment JSON files.
-
-\- Follow qa/postman/README.md.
-
-\- Use the isolated local meal\_connect\_test database.
-
-\- Configure a valid local JWT signing key before starting the backend.
-
-\- Run Core in order with one iteration.
-
-\- Prepare synthetic approved accounts before running Approved in order.
-
-\- Credentials and tokens belong in local environment values.
-
-\- Commit only the blank environment template.
-
-
-
-**Test fixtures**
-
-
-
-Approved accounts were created directly in the local test database.
-
-This prepares donation API test data; it does not prove the Admin
-
-approval workflow works.
-
-
-
-Runs create synthetic accounts, application drafts and donation records.
-
-Test data is not automatically deleted.
-
-
-
-**Initial configuration issue**
-
-
-
-An earlier run encountered login HTTP 503 and invalid-token HTTP 500
-
-while the JWT signing key was missing or invalid.
-
-
-
-After local configuration was corrected, the final Core run passed.
-
-No production code fix is claimed by this report.
-
-
-
-**Evidence**
-
-
-
-\- MEAL-172-Core-PASS.png
-
-\- MEAL-172-Approved-PASS.png
-
-
-
-Postman reported that a saved response body was deleted due to limited
-
-disk space. Assertion summaries remain visible in the screenshots.
-
-
-
-**Limitations**
-
-
-
-\- The nine manual verification examples have not been executed.
-
-\- Admin approval, rejection, document review and resubmission are not
-
-&#x20; claimed as passed by this test set.
-
-\- Request creation, pickup and distribution were absent from the
-
-&#x20; supplied OpenAPI and are not covered.
-
-\- Angular UI and full end-to-end workflows were not tested.
-
-\- The existing backend regression suite was not rerun for this task.
-
-\- Pull Request review remains outstanding.
-
-
-
-**Conclusion**
-
-
-
-The two executed collections passed all 164 assertions across
-
-45 requests in the local test environment.
+# MEAL-172 — Reusable API test set QA
+
+## Re-review results — 14 December 2026
+
+The verification used PR head `67be671` integrated with `develop` at
+`a319965` in local merge `d846fba`. The runs included the review changes.
+
+| Run | Requests | Passed assertions | Failures |
+| --- | ---: | ---: | ---: |
+| Original Core Postman run | 31 | 117 | 0 |
+| Original Approved Postman run | 14 | 47 | 0 |
+| Updated Core Newman run | 32 | 119 | 0 |
+| Updated Approved Newman run | 15 | 49 | 0 |
+| Updated collections total | **47** | **168** | **0** |
+
+The updated collections ran against the synchronized local backend with
+a disposable PostgreSQL `meal_connect_test` database. The full backend
+suite reported **1,066 passed, 2 warnings**, including all three opt-in
+MEAL-85 migration cases. These are local results.
+
+## Changes verified
+
+- Core includes a live account-context smoke request for MEAL-227.
+- Approved creates, publishes, and cancels a synthetic donation, including
+  the MEAL-226 publish operation.
+- Newman dispatched **zero requests** without write opt-in, without a
+  required setup token, and when the target was outside the API prefix.
+  Automatic redirects are disabled. A controlled redirect test confirmed
+  that Newman did not visit the redirect target.
+- Core and Approved clear stale tokens and identifiers before their runs.
+  After normal completion, Core clears its generated credentials, and
+  Approved clears its provisioned credentials. Both clear derived tokens
+  and identifiers. An intentionally failed local login stopped Approved
+  after the first request and left no stale token or donation ID.
+- All nine manual examples matched the live OpenAPI methods, paths, query
+  parameters and request body schemas where applicable. Their prerequisites
+  appear in the README. Runtime verification of the nine manual actions
+  remains outside the collection rerun results.
+
+## Evidence and remaining scope
+
+Follow the [Postman README](../qa/postman/README.md) for reproducible
+setup, execution order, and cleanup. Use private local credentials for
+synthetic accounts. Record the tested commit SHA with sanitized assertion
+totals. The disposable API and database were stopped after verification.
+
+The collections cover API smoke testing. Angular workflows and manual
+verification have separate evidence requirements. Request creation, pickup
+and distribution remain outside the recorded runs. CI execution and final
+review remain pending.

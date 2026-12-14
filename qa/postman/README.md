@@ -1,46 +1,77 @@
 # MEAL-172 API test set
 
-Prepared from the supplied MEAL172-openapi.json. Structural validation passed. Live API checks have NOT been run by the author. HTTP expectations must be confirmed against the local test backend before reporting this task as passed.
+Use a disposable local PostgreSQL database named `meal_connect_test`,
+migrated to the current backend revision. Keep the blank Postman environment
+template in the repository. Use local runtime values for credentials and
+tokens.
 
-## Start with Core only
+## Run Core and Approved
 
-1. Extract this ZIP to a folder.
-2. In Postman select Import. Import MEAL172-Core.postman_collection.json and MEAL172-Local.postman_environment.json.
-3. Select the MEAL172 local environment from the environment selector.
-4. Start the backend from the repository's backend folder using `python -m uvicorn app.main:app --reload --port 8001`. Ensure its DATABASE_URL points to your isolated meal_connect_test database before starting it. Keep that terminal running.
-5. In Postman environment values, set base_url to http://127.0.0.1:8001 without a trailing slash. Only after confirming the test database, change allow_test_writes to true. Save.
-6. Open the Core collection menu, choose Run collection, select all requests in their existing order, set iterations to 1, and Run.
-7. Record the passed/failed summary and failed response details. Do not declare success from HTTP responses alone: review the assertion results.
+1. Start the backend on `127.0.0.1:8001` with the dedicated test database
+   and a valid local JWT signing key.
+2. Import the Core and Approved collection JSON files and
+   `MEAL172-Local.postman_environment.json` into Postman.
+3. Select that environment. After verifying the backend database, set
+   `allow_test_writes` to `true` and keep the loopback `base_url`.
+4. Run Core in order with one iteration. It creates synthetic applicants
+   and application drafts and exercises account context.
+5. From `backend`, run `python -m scripts.prepare_meal172_accounts` to
+   prepare synthetic approved accounts. Use those generated values in the
+   local Postman environment. Run Approved in order with one iteration.
+   It creates, publishes, and cancels the synthetic donation.
 
-Core contains 31 requests. Each run creates two new synthetic accounts and application drafts in the test database; these are not automatically deleted. Registration/login generate runtime identities/passwords and capture tokens into environment variables. A registration failure may cause dependent checks to fail; fix the first failure first. Requests intentionally exercise invalid payloads and denied access. The local-only guard rejects remote server URLs.
+On 14 December 2026 Newman 6.2.3 completed **47 requests and 168 passing
+assertions with zero failures** against the synchronized backend. The Core
+and Approved scripts clear stale tokens and IDs at startup. They clear
+credentials, tokens and IDs on normal completion. Setup failures stop
+dependent requests. The collection guard requires a loopback API URL and
+write opt-in. Automatic redirects are disabled.
 
-## Approved-account collection (14 requests)
+To reproduce with Newman, use a private environment file outside the
+repository. Use the blank template as the starting point. Add the approved
+fixture credentials to the private file before running Approved. Run from
+`qa/postman`.
 
-Import MEAL172-Approved.postman_collection.json separately. Supply approved_business_email/password and approved_ngo_email/password using synthetic, approved, active test accounts. These values remain local. Run in order after Core. It creates and then cancels its own draft donation. It checks creation validation, owner access, browsing and invalid filters. It does not approve pending accounts for you.
-
-## Manual verification examples (9 requests)
-
-Import MEAL172-Verification-Examples.postman_collection.json only when ready. Do NOT Run All. Read each request description first. Set local admin credentials and valid application/document IDs. Select synthetic evidence files in the multipart request. A business application requires registration certificate, food premises certificate and trade licence, uploaded and reviewed separately. Approval, rejection and resubmission require different application states: they are alternative paths, not one linear run. Invalid state responses must not be counted as a successful verification scenario.
-
-## Sharing and evidence
-
-Commit these blank templates and README under qa/postman if desired. Never commit/export/share a populated runtime environment, passwords, tokens or private evidence. Postman reports can include full requests, including credentials: review and redact them before attaching to Jira or a PR. Keep only synthetic data. VALIDATION.json describes preparation checks, not live passing results. Record your actual collection run results separately.
-
-## Coverage limits
-
-This is a reusable core API test set, not exhaustive backend or frontend QA. It does not verify Angular screens, concurrent behavior, database persistence directly, external food-safety data, or binary document downloads. Request creation, pickup and distribution operations were absent from the supplied OpenAPI and are not claimed as covered. Optional workflows need prepared accounts/documents. Re-run existing backend regression tests separately for PR validation.
-
-
-## Create approved test accounts
-
-From the backend folder, set DATABASE_URL to your local
-meal_connect_test database, then run:
-
-```powershell
-python -m scripts.prepare_meal172_accounts
+```text
+newman run MEAL172-Core.postman_collection.json -e <private-environment-file>
+newman run MEAL172-Approved.postman_collection.json -e <private-environment-file>
 ```
 
-Copy the four generated credentials into the matching local Postman
-environment variables. Do not share or commit the generated values.
+Retain sanitized request and assertion totals. Keep the private file and raw
+runner logs out of repository commits and review attachments.
 
-These are database fixtures, not evidence of Admin approval testing.
+## Manual verification examples
+
+Run only the selected example. Each example matched the current local
+OpenAPI method, route, query parameters and body schema where applicable.
+Runtime verification of the nine examples is separate from the Core and
+Approved runs.
+
+| Example | Required fixture or state |
+| --- | --- |
+| Admin login | Active synthetic QA Admin and private local credentials. |
+| Pending Admin queue | QA Admin token and a dedicated QA database. |
+| Upload registration evidence | Applicant token, owned draft or editable rejected application, and a synthetic file. |
+| Submit business application | Owned draft with registration certificate, food premises certificate, and trade licence. |
+| Admin review detail | QA Admin token and a submitted test application ID. |
+| Review one submitted document | Pending application and the ID of one submitted document. Repeat per required document. |
+| Reject application | Pending application and a suitable review reason. |
+| Resubmit corrected application | Rejected owned application with updated evidence uploaded. |
+| Approve application | Pending application with all required document reviews approved. Use a separate path from rejection. |
+
+## Cleanup and evidence
+
+Use a fresh disposable database instance dedicated to the QA run. After
+the run, save the sanitized totals, stop the QA backend, and retire that
+disposable instance. This removes the synthetic accounts, drafts and
+donations created during the run. Use a new migrated instance for the
+next run. For shared QA instances, record the exact fixture IDs and
+coordinate cleanup with the database owner.
+
+After an interrupted or manual run, clear generated passwords, approved
+and Admin credentials, tokens and IDs from Postman. Set `allow_test_writes`
+back to `false` and remove the private environment file when finished.
+Keep populated exports, secrets and raw response evidence out of GitHub
+and Jira. Record the tested commit SHA and runner configuration with the
+sanitized totals.
+[QA report](../../docs/MEAL-172_API_Test_Set_QA_Report.md)
