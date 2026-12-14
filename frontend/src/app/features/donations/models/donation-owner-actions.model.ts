@@ -4,6 +4,8 @@ export interface DonationOwnerListing {
   title: string;
   status: string;
   allocated_quantity: string | number;
+  storage_instructions?: string | null;
+  allergen_info?: string | null;
   pickup_deadline: string;
 }
 
