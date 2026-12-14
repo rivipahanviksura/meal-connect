@@ -40,7 +40,7 @@ that integration did not register the documented NGO request-creation route,
 | Focused checks on Windows | **8 passed, 1 warning in 6.91s**. The warning was the Starlette `TestClient` deprecation. |
 | Shared PostgreSQL suite without the opt-in variable | **6 skipped**, as expected. |
 | Full backend regression in the local integration workspace | **1,072 passed, 2 warnings**, including all three MEAL-85 migration checks. |
-| GitHub Actions | The workflow configuration, migrations and test commands were checked locally. The hosted GitHub Actions run is pending. |
+| GitHub Actions | The first hosted run failed during fixture setup because PostgreSQL reported its Docker bridge address. The workflow now binds PostgreSQL directly to runner loopback. The hosted rerun is pending. |
 
 ## Earlier test results
 
@@ -55,9 +55,11 @@ that integration did not register the documented NGO request-creation route,
 
 The [MEAL-221 PostgreSQL expiry workflow](../.github/workflows/meal221-expiry.yml)
 runs for pull requests targeting `develop` that change backend files or the
-workflow. It starts a disposable PostgreSQL 16 service, applies the Alembic
-migrations, and runs the expiry and deadline-contract tests with the database
-opt-in enabled. Record the hosted workflow result with the final PR commit SHA.
+workflow. It starts a disposable PostgreSQL 16 container with host networking
+and binds PostgreSQL to `127.0.0.1` on the Linux runner. It applies the Alembic
+migrations and runs both test files with the database opt-in enabled. The
+fixture continues to verify the live database name and loopback address. Record
+the hosted result with the final PR commit SHA.
 
 ## Reproduce the tests
 
