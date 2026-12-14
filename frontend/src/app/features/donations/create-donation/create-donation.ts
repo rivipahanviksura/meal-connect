@@ -1,3 +1,4 @@
+import { FoodSafety } from '../../../shared/food-safety/food-safety';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
@@ -230,7 +231,7 @@ type SessionSnapshot = {
 
 @Component({
   selector: 'app-create-donation',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ FoodSafety,ReactiveFormsModule, RouterLink],
   templateUrl: './create-donation.html',
   styleUrl: './create-donation.scss',
 })
