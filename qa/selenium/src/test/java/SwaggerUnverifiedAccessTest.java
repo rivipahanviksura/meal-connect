@@ -64,12 +64,11 @@ public class SwaggerUnverifiedAccessTest {
     );
 
     @BeforeMethod
-    public void setup(java.lang.reflect.Method method) throws Exception {
+    public void setup() throws Exception {
         driver = null;
-        if (method.getName().equals("unavailableFeatureCoverage")) return;
         Path config = Path.of(System.getProperty("qa.admin.file", "qa-admin.json"));
         if (!Files.isRegularFile(config)) {
-            throw new IllegalStateException("Missing qa-admin.json. Run prepare_meal215_qa.py first.");
+            throw new IllegalStateException("Missing QA Admin configuration. Provision the private QA Admin JSON before running MEAL-91.");
         }
         Map<?, ?> admin = json.toType(Files.readString(config), Map.class);
         adminEmail = (String) admin.get("email");
@@ -885,31 +884,6 @@ public class SwaggerUnverifiedAccessTest {
                 Map.of("application_id", Long.toString(application),
                         "document_id", Long.toString(originalDocument)));
         verifyStep("31_private_document_download_forbidden", () -> error(403, "FORBIDDEN"));
-    }
-
-    @DataProvider(name = "unavailableFeatures", parallel = false)
-    public Object[][] unavailableFeatures() {
-        return new Object[][]{
-            {"Request creation and donor decision restrictions", "Request-create/decision APIs were not found in the reviewed backend; integration cannot be verified."},
-            {"Pickup PIN and handover restrictions", "No implemented pickup PIN/handover endpoint was identified in the reviewed backend."},
-            {"Distribution access restrictions", "No implemented distribution endpoint was identified in the reviewed backend."},
-            {"Verification revocation with an existing session", "No Admin revoke/suspend endpoint was identified. No database status edit is used as a substitute for this workflow."},
-            {"Cross-organization profile access", "No organization profile read/edit endpoint was identified in the reviewed router. Application/document checks are covered separately."},
-            {"Angular frontend regression", "This standalone suite exercises Swagger and the live API, not Angular tests."}
-        };
-    }
-
-    @Test(dataProvider = "unavailableFeatures")
-    public void unavailableFeatureCoverage(String feature, String reason) throws Exception {
-        Path directory = EVIDENCE_ROOT.resolve("SKIP");
-        Files.createDirectories(directory);
-        String filename = feature.replaceAll("[^a-zA-Z0-9_-]", "_") + ".txt";
-        Files.writeString(directory.resolve(filename),
-                "MEAL-91 NOT VERIFIED\nFeature: " + feature + "\nReason: " + reason + "\n"
-                        + "No endpoint denial assertion was executed; this is not a PASS.\n",
-                StandardCharsets.UTF_8);
-        Reporter.log("SKIPPED: " + feature + " — " + reason, true);
-        throw new org.testng.SkipException(feature + ": " + reason);
     }
 
     @AfterMethod(alwaysRun = true)
