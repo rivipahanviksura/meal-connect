@@ -1,0 +1,49 @@
+@if (canEdit() || canCancel()) {
+  <section
+    class="owner-actions"
+    aria-label="Donation management actions"
+  >
+    <h3>Manage Donation</h3>
+
+    <div class="action-buttons">
+      @if (canEdit()) {
+        <button
+          type="button"
+          class="edit-button"
+          [disabled]="isSubmitting()"
+          (click)="requestEdit()"
+        >
+          Edit Donation
+        </button>
+      }
+
+      @if (canCancel()) {
+        <button
+          type="button"
+          class="cancel-button"
+          [disabled]="isSubmitting()"
+          (click)="openCancellation()"
+        >
+          @if (isSubmitting()) {
+            Cancelling...
+          } @else {
+            Cancel Donation
+          }
+        </button>
+      }
+    </div>
+  </section>
+}
+
+@if (errorMessage()) {
+  <p class="error-message" role="alert">
+    {{ errorMessage() }}
+  </p>
+}
+
+
+<app-cancel-donation-dialog
+  [donationTitle]="donation().title"
+  (confirmed)="confirmCancellation()"
+  (dismissed)="dismissCancellation()"
+/>
