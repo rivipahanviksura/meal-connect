@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -6,7 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import func, select, text
+from sqlalchemy import create_engine, func, or_, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -22,18 +23,23 @@ from app.db.models.organization import (
     VerificationStatus,
 )
 from app.db.models.user import AccountStatus, User, UserRole
-from app.db.session import get_db, get_engine
+from app.db.session import get_db
 from app.main import app
 
 
 @pytest.fixture
 def context(monkeypatch):
-    assert settings.database_url is not None
-    url = make_url(settings.database_url.get_secret_value())
+    database_url = os.getenv("MEAL95_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MEAL95_TEST_DATABASE_URL to run the PostgreSQL cases.")
+    url = make_url(database_url)
 
-    assert url.get_backend_name() == "postgresql"
-    assert url.database == "meal_connect_test"
-    assert url.host in {"localhost", "127.0.0.1", "::1"}
+    if (
+        url.get_backend_name() != "postgresql"
+        or url.database != "meal_connect_test"
+        or url.host not in {"localhost", "127.0.0.1", "::1"}
+    ):
+        pytest.fail("MEAL95_TEST_DATABASE_URL must point to local PostgreSQL meal_connect_test.")
 
     monkeypatch.setattr(
         settings,
@@ -42,14 +48,14 @@ def context(monkeypatch):
     )
     monkeypatch.setattr(settings, "jwt_algorithm", "HS256")
 
-    engine = get_engine()
+    engine = create_engine(url, pool_pre_ping=True)
     previous = app.dependency_overrides.copy()
 
     try:
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT current_database()")
-            ).scalar_one() == "meal_connect_test"
+            database = connection.execute(text("SELECT current_database()")).scalar_one()
+            if database != "meal_connect_test":
+                pytest.fail("PostgreSQL reported a database other than meal_connect_test.")
 
             connection.rollback()
             outer = connection.begin()
@@ -113,6 +119,7 @@ def context(monkeypatch):
                     with TestClient(app) as client:
                         yield SimpleNamespace(
                             db=db,
+                            case_id=unique,
                             client=client,
                             owner=owner,
                             restaurant=restaurant,
@@ -127,10 +134,10 @@ def context(monkeypatch):
         engine.dispose()
 
 
-def valid_payload():
+def valid_payload(context):
     now = datetime.now(timezone.utc)
     return {
-        "title": "MEAL95 QA donation",
+        "title": f"MEAL95 QA donation {context.case_id}",
         "category": "prepared_meal",
         "total_quantity": "10.00",
         "quantity_unit": "portions",
@@ -149,13 +156,19 @@ def headers(user):
 
 
 def donation_count(context):
-    # Count only records belonging to this test's synthetic users.
+    # Check the case marker plus both synthetic organizations and creators.
     return context.db.scalar(
         select(func.count())
         .select_from(Donation)
         .where(
-            Donation.created_by_user_id.in_(
-                [context.owner.user_id, context.ngo_user.user_id]
+            or_(
+                Donation.title.contains(context.case_id),
+                Donation.organization_id.in_(
+                    [context.restaurant.organization_id, context.ngo.organization_id]
+                ),
+                Donation.created_by_user_id.in_(
+                    [context.owner.user_id, context.ngo_user.user_id]
+                ),
             )
         )
     )
@@ -192,7 +205,7 @@ def assert_rejected(context, response, status, code, before):
     ],
 )
 def test_missing_required_field_creates_no_record(context, field):
-    payload = valid_payload()
+    payload = valid_payload(context)
     del payload[field]
     before = donation_count(context)
 
@@ -212,6 +225,9 @@ def test_missing_required_field_creates_no_record(context, field):
     [
         {"total_quantity": "0"},
         {"total_quantity": "-1"},
+        {"total_quantity": "10.001"},
+        {"title": "x" * 181},
+        {"allocated_quantity": "1.00"},
         {"title": ""},
         {"title": "   "},
         {"category": ""},
@@ -225,6 +241,9 @@ def test_missing_required_field_creates_no_record(context, field):
     ids=[
         "zero-quantity",
         "negative-quantity",
+        "quantity-exceeds-allowed-precision",
+        "title-exceeds-maximum-length",
+        "client-supplied-allocated-quantity",
         "empty-title",
         "whitespace-title",
         "empty-category",
@@ -237,7 +256,7 @@ def test_missing_required_field_creates_no_record(context, field):
     ],
 )
 def test_invalid_values_create_no_record(context, changes):
-    payload = {**valid_payload(), **changes}
+    payload = {**valid_payload(context), **changes}
     before = donation_count(context)
 
     response = context.client.post(
@@ -255,7 +274,7 @@ def test_invalid_values_create_no_record(context, changes):
 def test_deadline_not_after_start_creates_no_record(
     context, offset_seconds
 ):
-    payload = valid_payload()
+    payload = valid_payload(context)
     start = datetime.fromisoformat(payload["available_from"])
     payload["pickup_deadline"] = (
         start + timedelta(seconds=offset_seconds)
@@ -274,7 +293,7 @@ def test_deadline_not_after_start_creates_no_record(
 
 
 def test_elapsed_available_listing_creates_no_record(context):
-    payload = valid_payload()
+    payload = valid_payload(context)
     payload["available_from"] = "2020-01-01T00:00:00Z"
     payload["pickup_deadline"] = "2020-01-02T00:00:00Z"
     before = donation_count(context)
@@ -295,7 +314,7 @@ def test_missing_authentication_creates_no_record(context):
 
     response = context.client.post(
         "/api/v1/donations",
-        json=valid_payload(),
+        json=valid_payload(context),
     )
 
     assert_rejected(
@@ -308,7 +327,7 @@ def test_ngo_cannot_create_donation(context):
 
     response = context.client.post(
         "/api/v1/donations",
-        json=valid_payload(),
+        json=valid_payload(context),
         headers=headers(context.ngo_user),
     )
 
@@ -332,7 +351,7 @@ def test_unverified_business_creates_no_record(context, verification):
 
     response = context.client.post(
         "/api/v1/donations",
-        json=valid_payload(),
+        json=valid_payload(context),
         headers=headers(context.owner),
     )
 
@@ -352,7 +371,7 @@ def test_inactive_account_creates_no_record(context, status):
 
     response = context.client.post(
         "/api/v1/donations",
-        json=valid_payload(),
+        json=valid_payload(context),
         headers=headers(context.owner),
     )
 
@@ -362,7 +381,7 @@ def test_inactive_account_creates_no_record(context, status):
 
 
 def test_other_organization_id_creates_no_record(context):
-    payload = valid_payload()
+    payload = valid_payload(context)
     payload["organization_id"] = context.ngo.organization_id
     before = donation_count(context)
 
@@ -377,13 +396,18 @@ def test_other_organization_id_creates_no_record(context):
     )
 
 
-def test_valid_creation_persists_expected_record(context):
-    # Positive control: confirm the real write path works.
+@pytest.mark.parametrize("requested_status,expected_status", [(None, "draft"), ("available", "available")])
+def test_valid_creation_persists_expected_record(context, requested_status, expected_status):
+    payload = valid_payload(context)
+    if requested_status is None:
+        del payload["status"]
+    else:
+        payload["status"] = requested_status
     before = donation_count(context)
 
     response = context.client.post(
         "/api/v1/donations",
-        json=valid_payload(),
+        json=payload,
         headers=headers(context.owner),
     )
 
@@ -399,4 +423,6 @@ def test_valid_creation_persists_expected_record(context):
     assert donation.created_by_user_id == context.owner.user_id
     assert donation.total_quantity == Decimal("10.00")
     assert donation.allocated_quantity == Decimal("0.00")
-    assert donation.status.value == "available"
+    assert donation.title == payload["title"]
+    assert donation.status.value == expected_status
+    assert data["status"] == expected_status
