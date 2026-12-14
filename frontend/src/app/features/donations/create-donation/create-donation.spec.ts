@@ -1,3 +1,4 @@
+import { provideRouter } from '@angular/router';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -95,6 +96,7 @@ describe('CreateDonation', () => {
     await TestBed.configureTestingModule({
       imports: [CreateDonation],
       providers: [
+        provideRouter([]),
         {
           provide: DonationApi,
           useValue: api,
@@ -931,4 +933,120 @@ describe('CreateDonation', () => {
       'expired',
     );
   });
+
+
+  // MEAL-136: Manage donation navigation
+
+  function getManageDonationLink(): HTMLAnchorElement | null {
+    fixture.detectChanges();
+
+    return fixture.nativeElement.querySelector(
+      'a.manage-donation-link',
+    );
+  }
+
+  it('hides the manage donation link before saving', () => {
+    expect(getManageDonationLink()).toBeNull();
+  });
+
+  it('shows the manage donation link after saving a draft', () => {
+    setValidForm();
+
+    api.createDraft.mockReturnValue(
+      of({ data: draftDonation }),
+    );
+
+    component.saveDraft();
+
+    const link = getManageDonationLink();
+
+    expect(link).not.toBeNull();
+
+    expect(link?.textContent).toContain(
+      'Manage donation',
+    );
+  });
+
+  it('shows the manage donation link after publishing', () => {
+    component.donation.set(draftDonation);
+
+    api.publish.mockReturnValue(
+      of({ data: publishedDonation }),
+    );
+
+    component.publish();
+
+    expect(getManageDonationLink()).not.toBeNull();
+  });
+
+  it('hides the manage donation link while saving', () => {
+    setValidForm();
+
+    const response = new Subject<{
+      data: Donation;
+    }>();
+
+    api.createDraft.mockReturnValue(response);
+
+    component.saveDraft();
+
+    expect(component.saving()).toBe(true);
+
+    expect(getManageDonationLink()).toBeNull();
+
+    response.next({ data: draftDonation });
+    response.complete();
+
+    expect(getManageDonationLink()).not.toBeNull();
+  });
+
+  it('hides the manage donation link while publishing', () => {
+    component.donation.set(draftDonation);
+
+    const response = new Subject<{
+      data: Donation;
+    }>();
+
+    api.publish.mockReturnValue(response);
+
+    expect(getManageDonationLink()).not.toBeNull();
+
+    component.publish();
+
+    expect(component.publishing()).toBe(true);
+
+    expect(getManageDonationLink()).toBeNull();
+
+    response.next({ data: publishedDonation });
+    response.complete();
+
+    expect(getManageDonationLink()).not.toBeNull();
+  });
+
+  it('hides the manage donation link when the session changes', () => {
+    component.donation.set(draftDonation);
+
+    expect(getManageDonationLink()).not.toBeNull();
+
+    establishSession(2, 21, 'other-token');
+
+    fixture.detectChanges();
+
+    expect(component.donation()).toBeNull();
+
+    expect(getManageDonationLink()).toBeNull();
+  });
+
+  it('links to the correct donation detail URL', () => {
+    component.donation.set(draftDonation);
+
+    const link = getManageDonationLink();
+
+    expect(link).not.toBeNull();
+
+    expect(link?.getAttribute('href')).toBe(
+      '/restaurant/donations/42',
+    );
+  });
+
 });

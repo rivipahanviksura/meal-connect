@@ -287,5 +287,13 @@ class DonationDetailData(BaseModel):
         return value.astimezone(timezone.utc)
 
 
+class DonationOwnerActions(BaseModel):
+    can_edit: bool = False
+    can_cancel: bool = False
+
+
 class DonationDetailResponse(BaseModel):
     data: DonationDetailData
+    owner_actions: DonationOwnerActions = Field(
+        default_factory=DonationOwnerActions
+    )

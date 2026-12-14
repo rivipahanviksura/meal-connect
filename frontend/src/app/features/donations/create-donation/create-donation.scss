@@ -210,3 +210,30 @@ button:disabled {
     flex-direction: column;
   }
 }
+
+/* MEAL-136: Donation owner navigation */
+
+.manage-donation-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.75rem 1.25rem;
+  border: 1px solid #166534;
+  border-radius: 8px;
+  color: #166534;
+  background-color: transparent;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+
+  &:hover {
+    background-color: #f0fdf4;
+  }
+
+  &:focus-visible {
+    outline: 3px solid #166534;
+    outline-offset: 3px;
+  }
+}

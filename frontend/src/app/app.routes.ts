@@ -42,6 +42,13 @@ export const routes: Routes = [
             .then(m => m.CreateDonation),
       },
       {
+        path: 'donations/:id',
+        title: 'Donation Details | Meal Connect',
+        loadComponent: () =>
+          import('./features/donations/donation-detail/donation-detail.component')
+            .then(m => m.DonationDetailComponent),
+      },
+      {
         path: 'donations',
         title: 'My Donations | Meal Connect',
         loadComponent: unavailableFeature,

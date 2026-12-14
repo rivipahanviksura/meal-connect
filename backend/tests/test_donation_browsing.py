@@ -16,6 +16,8 @@ from app.core.security import create_access_token
 from app.db.session import get_db
 from app.main import app
 from app.db.models.donation import Donation, DonationStatus
+from app.db.models.donation_request import DonationRequest
+from app.db.models.pickup import Pickup
 from app.db.models.organization import (
     MemberStatus,
     MembershipRole,
@@ -46,6 +48,8 @@ def db():
     Organization.__table__.create(engine)
     OrganizationMembership.__table__.create(engine)
     Donation.__table__.create(engine)
+    DonationRequest.__table__.create(engine)
+    Pickup.__table__.create(engine)
 
     with Session(engine) as session:
         yield session

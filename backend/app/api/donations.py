@@ -23,6 +23,7 @@ from app.services.donation_browse_service import browse_available_donations
 from app.services.donation_service import create_donation
 from app.services.donation_lifecycle import cancel_donation, update_donation, publish_donation
 from app.services.donation_detail_service import get_donation_detail
+from app.services.donation_owner_actions import get_donation_owner_actions
 
 router = APIRouter(prefix="/donations", tags=["Donations"])
 
@@ -84,7 +85,22 @@ def get_donation_listing_detail(
         user_role=current_user.role,
     )
 
-    return {"data": donation}
+    owner_actions = {
+        "can_edit": False,
+        "can_cancel": False,
+    }
+
+    if current_user.role == UserRole.business_staff:
+        owner_actions = get_donation_owner_actions(
+            db=db,
+            donation=donation,
+            organization_id=organization.organization_id,
+        )
+
+    return {
+        "data": donation,
+        "owner_actions": owner_actions,
+    }
 
 @router.patch(
     "/{donation_id}",

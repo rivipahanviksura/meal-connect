@@ -480,6 +480,25 @@
 
     <!-- Form actions -->
     <div class="actions">
+
+      @if (donation(); as savedDonation) {
+        @if (
+          (isDraftSaved() || isPublished()) &&
+          !saving() &&
+          !publishing()
+        ) {
+          <a
+            class="manage-donation-link"
+            [routerLink]="[
+              '/restaurant/donations',
+              savedDonation.donation_id
+            ]"
+          >
+            Manage donation
+          </a>
+        }
+      }
+
       @if (!donation()) {
         <button
           type="submit"
