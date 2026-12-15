@@ -13,6 +13,8 @@ from app.api.donation_edit_cancel import (
     router as donation_edit_cancel_router,
 )
 
+from app.api.status_history import router as status_history_router
+
 # MEAL-88: Admin organization application queue
 from app.api.admin_organization_applications import (
     router as admin_organization_applications_router,
@@ -49,3 +51,5 @@ api_router.include_router(admin_verification_router)
 api_router.include_router(admin_accounts_router)
 
 api_router.include_router(admin_overview_router)
+
+api_router.include_router(status_history_router)
