@@ -251,7 +251,35 @@ export class Profile implements OnInit {
             this.submitting.set(false);
             return;
           }
+          const organizationId = this.profileSession.account()?.organizationId;
+
+          if (!Array.isArray(response?.data) ||
+              response.data.length > 1) {
+            this.application.set(null);
+            this.selectedFile.set(null);
+            this.loading.set(false);
+            this.errorMessage.set(
+              'Invalid organization profile response. Please refresh.'
+            );
+            return;
+          }
+
           const profile = response.data[0] ?? null;
+
+          if (profile &&
+              (typeof organizationId !== 'number' ||
+               !Number.isSafeInteger(organizationId) ||
+               organizationId <= 0 ||
+               profile.organization_id !== organizationId ||
+               profile.application_id !== organizationId)) {
+            this.application.set(null);
+            this.selectedFile.set(null);
+            this.loading.set(false);
+            this.errorMessage.set(
+              'Unable to confirm organization ownership. Please refresh.'
+            );
+            return;
+          }
 
           this.application.set(profile);
 
@@ -366,6 +394,21 @@ export class Profile implements OnInit {
       return;
     }
 
+    const extensions: Record<string, string[]> = {
+      'application/pdf': ['.pdf'],
+      'image/jpeg': ['.jpg', '.jpeg'],
+      'image/png': ['.png']
+    };
+
+    if (!extensions[file.type]?.some(
+      extension => file.name.toLowerCase().endsWith(extension)
+    )) {
+      this.documentError.set(
+        'The file extension must match the document content type.'
+      );
+      return;
+    }
+
     this.selectedFile.set(file);
   }
 
@@ -413,7 +456,41 @@ export class Profile implements OnInit {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: () => {
+        next: (response: unknown) => {
+          if (!this.isCurrentSession(accessToken)) {
+            this.uploading.set(false);
+            return;
+          }
+
+          const data =
+            response && typeof response === 'object' &&
+            'data' in response
+              ? response.data
+              : null;
+
+          const document =
+            data && typeof data === 'object'
+              ? data as Record<string, unknown>
+              : null;
+
+          if (
+            !document ||
+            typeof document['document_id'] !== 'number' ||
+            !Number.isSafeInteger(document['document_id']) ||
+            document['document_id'] <= 0 ||
+            document['document_type'] !== this.selectedDocumentType() ||
+            document['content_type'] !== file.type ||
+            document['file_size_bytes'] !== file.size
+          ) {
+            this.uploading.set(false);
+            this.application.set(null);
+            this.selectedFile.set(null);
+
+            this.errorMessage.set(
+              'Document upload could not be confirmed. Refresh before retrying.'
+            );
+            return;
+          }
           if (!this.isCurrentSession(accessToken)) {
             this.uploading.set(false);
             return;
@@ -555,7 +632,11 @@ export class Profile implements OnInit {
           this.submitting.set(false);
           this.selectedFile.set(null);
 
-          if (response?.data?.status !== 'pending_verification') {
+          if (
+            response?.data?.status !== 'pending_verification' ||
+            response?.data?.application_id !== application.application_id ||
+            response?.data?.organization_id !== application.organization_id
+          ) {
             this.application.set(null);
             this.profileSession.setError();
 

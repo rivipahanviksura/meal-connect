@@ -31,6 +31,7 @@ describe('MEAL-86 Organization Profile', () => {
   };
 
   const sessionMock = {
+    account: () => ({ organizationId: 1 }),
     accessToken: token.asReadonly(),
     setError: vi.fn(() => token.set(null)),
     clear: vi.fn(),
@@ -189,21 +190,22 @@ describe('MEAL-86 Organization Profile', () => {
 
     setApplicationStatus('draft');
 
-    profileApiMock.uploadDocument.mockReturnValue(
-      of({
-        data: {
-          document_id: 10,
-          document_type: 'registration_certificate',
-          content_type: 'application/pdf',
-          file_size_bytes: 100
-        }
-      })
+    profileApiMock.uploadDocument.mockImplementation(
+      (_id: number, _token: string, type: string, file: File) =>
+        of({
+          data: {
+            document_id: 10,
+            document_type: type,
+            content_type: file.type,
+            file_size_bytes: file.size
+          }
+        })
     );
 
     profileApiMock.submitApplication.mockReturnValue(
       of({
         data: {
-          status: 'pending_verification'
+          application_id: 1, organization_id: 1, status: 'pending_verification'
         }
       })
     );
@@ -211,7 +213,7 @@ describe('MEAL-86 Organization Profile', () => {
     profileApiMock.resubmitApplication.mockReturnValue(
       of({
         data: {
-          status: 'pending_verification'
+          application_id: 1, organization_id: 1, status: 'pending_verification'
         }
       })
     );
@@ -234,6 +236,166 @@ describe('MEAL-86 Organization Profile', () => {
         }
       ]
     }).compileComponents();
+  });
+
+  it('rejects a profile belonging to another organization', () => {
+    const foreignProfile = {
+      ...makeApplication('draft'),
+      application_id: 99,
+      organization_id: 99,
+      name: 'Other Organization'
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([foreignProfile]))
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+    expect(component.errorMessage()).toContain(
+      'Unable to confirm organization ownership'
+    );
+    expect(pageText()).not.toContain('Other Organization');
+    expect(component.canEdit()).toBe(false);
+  });
+
+  it('rejects multiple application records', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([
+        makeApplication('draft'),
+        makeApplication('rejected')
+      ]))
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+    expect(component.errorMessage()).toContain(
+      'Invalid organization profile response'
+    );
+  });
+
+  it('rejects a mismatched application identifier', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([{
+        ...makeApplication('draft'),
+        application_id: 99
+      }]))
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+    expect(component.canEdit()).toBe(false);
+  });
+
+  it.each([
+    { document_id: 0 },
+    { document_type: 'trade_licence' },
+    { content_type: 'image/png' },
+    { file_size_bytes: 999 }
+  ])('rejects invalid upload metadata %j', (invalid) => {
+    const file = makeValidFile();
+
+    profileApiMock.uploadDocument.mockReturnValue(
+      of({
+        data: {
+          document_id: 10,
+          document_type: 'registration_certificate',
+          content_type: file.type,
+          file_size_bytes: file.size,
+          ...invalid
+        }
+      })
+    );
+
+    render();
+    selectFile(file);
+    component.uploadSelectedDocument();
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+    expect(component.uploading()).toBe(false);
+    expect(component.documentSuccess()).toBe('');
+    expect(component.errorMessage()).toContain(
+      'Document upload could not be confirmed'
+    );
+  });
+
+  it('rejects a mismatched submission application ID', () => {
+    profileApiMock.submitApplication.mockReturnValue(
+      of({
+        data: {
+          application_id: 99,
+          organization_id: 1,
+          status: 'pending_verification'
+        }
+      })
+    );
+
+    render();
+    component.submitDraft();
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+    expect(sessionMock.setError).toHaveBeenCalled();
+  });
+
+  it('rejects a mismatched resubmission organization ID', () => {
+    setApplicationStatus('rejected');
+
+    profileApiMock.resubmitApplication.mockReturnValue(
+      of({
+        data: {
+          application_id: 1,
+          organization_id: 99,
+          status: 'pending_verification'
+        }
+      })
+    );
+
+    render();
+    component.resubmitRejected();
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+    expect(sessionMock.setError).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['document.exe', 'application/pdf'],
+    ['document.png', 'application/pdf'],
+    ['document.pdf', 'image/jpeg']
+  ])('rejects mismatched file extension %s', (name, type) => {
+    render();
+
+    selectFile(new File(['test'], name, { type }));
+
+    expect(component.selectedFile()).toBeNull();
+    expect(component.documentError()).toContain(
+      'The file extension must match'
+    );
+
+    component.uploadSelectedDocument();
+
+    expect(profileApiMock.uploadDocument)
+      .not.toHaveBeenCalled();
+  });
+
+  it('accepts uppercase supported file extensions', () => {
+    render();
+
+    const file = new File(
+      ['%PDF-1.4 test'],
+      'DOCUMENT.PDF',
+      { type: 'application/pdf' }
+    );
+
+    selectFile(file);
+
+    expect(component.selectedFile()).toBe(file);
+    expect(component.documentError()).toBe('');
   });
 
   // Existing profile and status tests
@@ -777,7 +939,7 @@ describe('MEAL-86 Organization Profile', () => {
   it('should prevent duplicate draft submissions', () => {
     const submission = new Subject<{
       data: {
-        status: 'pending_verification'
+        application_id: 1, organization_id: 1, status: 'pending_verification'
       }
     }>();
 
@@ -799,7 +961,7 @@ describe('MEAL-86 Organization Profile', () => {
 
     submission.next({
       data: {
-        status: 'pending_verification'
+        application_id: 1, organization_id: 1, status: 'pending_verification'
       }
     });
 
