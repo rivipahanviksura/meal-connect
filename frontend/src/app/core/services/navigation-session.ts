@@ -23,6 +23,7 @@ export class NavigationSessionService {
   });
 
   private readonly token = signal<string | null>(null);
+  private readonly generation = signal(0);
 
   private expirationTimer: ReturnType<typeof setTimeout> | null = null;
   private expiresAt: number | null = null;
@@ -30,6 +31,7 @@ export class NavigationSessionService {
   readonly session = this.state.asReadonly();
 
   readonly accessToken = this.token.asReadonly();
+  readonly sessionGeneration = this.generation.asReadonly();
 
   readonly account = computed<NavigationAccount | null>(() => {
     const current = this.state();
@@ -51,7 +53,8 @@ export class NavigationSessionService {
     canAccessAdminFeatures(this.account())
   );
 
-  private clearExpirationTimer(): void {
+  private resetSessionLifetime(): void {
+    this.generation.update((generation) => generation + 1);
     if (this.expirationTimer !== null) {
       clearTimeout(this.expirationTimer);
       this.expirationTimer = null;
@@ -74,6 +77,11 @@ export class NavigationSessionService {
       return;
     }
 
+    const previous = this.account();
+    if (previous && (previous.userId !== account.userId || previous.role !== account.role)) {
+      this.generation.update((generation) => generation + 1);
+    }
+
     this.state.set({
       status: 'authenticated',
       account,
@@ -86,7 +94,7 @@ export class NavigationSessionService {
     accessToken: string,
     expiresIn: number
   ): void {
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
 
     const lifetimeMs = expiresIn * 1000;
 
@@ -141,19 +149,19 @@ export class NavigationSessionService {
 
 
   setAnonymous(): void {
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
     this.token.set(null);
     this.state.set({ status: 'anonymous' });
   }
 
   setLoading(): void {
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
     this.token.set(null);
     this.state.set({ status: 'loading' });
   }
 
   setError(): void {
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
     this.token.set(null);
     this.state.set({ status: 'error' });
   }
@@ -171,6 +179,7 @@ export class NavigationSessionService {
 
     const accessToken = this.accessToken();
     const currentAccount = this.account();
+    const generation = this.sessionGeneration();
 
     if (!accessToken || !currentAccount) {
       return of(false);
@@ -181,7 +190,7 @@ export class NavigationSessionService {
       .pipe(
         map(account => {
           // Ignore responses from an older session.
-          if (this.accessToken() !== accessToken) {
+          if (this.sessionGeneration() !== generation || this.accessToken() !== accessToken) {
             return false;
           }
 
@@ -198,7 +207,7 @@ export class NavigationSessionService {
           return true;
         }),
         catchError(() => {
-          if (this.accessToken() === accessToken) {
+          if (this.sessionGeneration() === generation && this.accessToken() === accessToken) {
             this.setError();
           }
 

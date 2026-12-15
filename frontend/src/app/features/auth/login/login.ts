@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -34,6 +34,8 @@ export class Login {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly permissions = inject(ActionPermissionsService);
 
+  private feedbackGeneration = this.navigationSession.sessionGeneration();
+
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
   readonly loginMessage = signal<string | null>(null);
@@ -59,11 +61,11 @@ export class Login {
   readonly correctionError = signal<string | null>(null);
   readonly correctionMessage = signal<string | null>(null);
 
-  submit(): void {
-    if (this.isSubmitting() || this.isResubmitting() || this.isUploadingCorrection()) {
-      return;
-    }
+  constructor() {
+    effect(() => this.syncSessionFeedback());
+  }
 
+  private clearAccountFeedback(): void {
     this.rejectedApplication.set(null);
     this.applicationResume.context.set(null);
     this.resubmitError.set(null);
@@ -71,6 +73,31 @@ export class Login {
     this.correctionMessage.set(null);
     this.loginError.set(null);
     this.loginMessage.set(null);
+  }
+
+  private syncSessionFeedback(): void {
+    const generation = this.navigationSession.sessionGeneration();
+    if (generation !== this.feedbackGeneration) {
+      this.feedbackGeneration = generation;
+      this.clearAccountFeedback();
+    }
+  }
+
+  private isCurrentSession(generation: number, accessToken: string): boolean {
+    return (
+      this.navigationSession.sessionGeneration() === generation &&
+      this.navigationSession.accessToken() === accessToken &&
+      !this.navigationSession.expireSessionIfNeeded() &&
+      this.navigationSession.isAuthenticated()
+    );
+  }
+
+  submit(): void {
+    if (this.isSubmitting() || this.isResubmitting() || this.isUploadingCorrection()) {
+      return;
+    }
+
+    this.clearAccountFeedback();
     this.form.markAllAsTouched();
 
     if (this.form.invalid) {
@@ -81,6 +108,7 @@ export class Login {
 
     this.isSubmitting.set(true);
     this.navigationSession.setLoading();
+    let generation = this.navigationSession.sessionGeneration();
 
     this.registrationApi
       .login({
@@ -88,6 +116,7 @@ export class Login {
         password,
       })
       .pipe(
+        filter(() => this.navigationSession.sessionGeneration() === generation),
         switchMap(({ data }) => {
           this.form.controls.password.reset();
 
@@ -105,8 +134,11 @@ export class Login {
             }),
           );
         }),
+        filter(() => this.navigationSession.sessionGeneration() === generation),
         switchMap(({ data, account }) => {
           this.navigationSession.establishSession(account, data.access_token, data.expires_in);
+          generation = this.navigationSession.sessionGeneration();
+          this.syncSessionFeedback();
 
           if (!this.navigationSession.isAuthenticated()) {
             throw new Error('Unable to establish a valid session.');
@@ -134,12 +166,7 @@ export class Login {
           }
 
           return this.registrationApi.getMyApplications(data.access_token).pipe(
-            filter(
-              () =>
-                this.navigationSession.accessToken() === data.access_token &&
-                !this.navigationSession.expireSessionIfNeeded() &&
-                this.navigationSession.isAuthenticated(),
-            ),
+            filter(() => this.isCurrentSession(generation, data.access_token)),
             map(({ data: applications }) => {
               if (applications.length === 0) {
                 this.applicationResume.context.set({
@@ -193,14 +220,12 @@ export class Login {
             }),
 
             catchError(() => {
-              if (
-                this.navigationSession.accessToken() !== data.access_token ||
-                this.navigationSession.expireSessionIfNeeded()
-              ) {
+              if (!this.isCurrentSession(generation, data.access_token)) {
                 return EMPTY;
               }
 
               this.navigationSession.setError();
+              this.syncSessionFeedback();
 
               this.loginError.set(
                 'You signed in, but we could not load your application status. Please try again.',
@@ -215,9 +240,12 @@ export class Login {
       .subscribe({
         next: (message) => this.loginMessage.set(message),
         error: (response: unknown) => {
+          if (this.navigationSession.sessionGeneration() !== generation) {
+            return;
+          }
+
           this.navigationSession.setError();
-          this.rejectedApplication.set(null);
-          this.applicationResume.context.set(null);
+          this.syncSessionFeedback();
           const apiMessage =
             response instanceof HttpErrorResponse ? response.error?.error?.message : undefined;
 
@@ -253,12 +281,9 @@ export class Login {
   }
 
   private redirectAfterLogin(destination: string, accessToken: string): void {
+    const generation = this.navigationSession.sessionGeneration();
     const reportFailure = () => {
-      if (
-        this.navigationSession.accessToken() === accessToken &&
-        !this.navigationSession.expireSessionIfNeeded() &&
-        this.navigationSession.isAuthenticated()
-      ) {
+      if (this.isCurrentSession(generation, accessToken)) {
         this.loginError.set(
           'Signed in, but the dashboard could not be opened. Use the navigation menu to continue.',
         );
@@ -315,6 +340,7 @@ export class Login {
     }
 
     this.isUploadingCorrection.set(true);
+    const generation = this.navigationSession.sessionGeneration();
 
     this.registrationApi
       .uploadVerificationDocument(application.id, application.accessToken, documentType, file)
@@ -328,7 +354,7 @@ export class Login {
         next: () => {
           // Ignore responses from invalid or changed sessions.
           if (
-            this.navigationSession.accessToken() !== application.accessToken ||
+            !this.isCurrentSession(generation, application.accessToken) ||
             this.rejectedApplication() !== application ||
             !this.canResubmit()
           ) {
@@ -343,15 +369,15 @@ export class Login {
         error: (response: unknown) => {
           // Do not let an old request affect the current session.
           if (
-            this.navigationSession.accessToken() !== application.accessToken ||
+            !this.isCurrentSession(generation, application.accessToken) ||
             this.rejectedApplication() !== application
           ) {
             return;
           }
 
           if (response instanceof HttpErrorResponse && response.status === 401) {
-            this.rejectedApplication.set(null);
             this.navigationSession.clear();
+            this.syncSessionFeedback();
 
             this.correctionError.set('Please sign in again to upload your correction.');
             return;
@@ -391,6 +417,7 @@ export class Login {
 
     this.resubmitError.set(null);
     this.isResubmitting.set(true);
+    const generation = this.navigationSession.sessionGeneration();
 
     this.registrationApi
       .resubmitApplication(application.id, application.accessToken)
@@ -400,16 +427,19 @@ export class Login {
       )
       .subscribe({
         next: (response) => {
-          if (this.navigationSession.accessToken() !== application.accessToken) {
+          if (
+            !this.isCurrentSession(generation, application.accessToken) ||
+            this.rejectedApplication() !== application
+          ) {
             return;
           }
 
           if (response?.data?.status !== 'pending_verification') {
+            this.navigationSession.setError();
+            this.syncSessionFeedback();
             this.resubmitError.set(
               'We could not confirm resubmission. Sign in again to check your application status.',
             );
-            this.rejectedApplication.set(null);
-            this.navigationSession.setError();
             return;
           }
 
@@ -426,13 +456,16 @@ export class Login {
         },
 
         error: (response: unknown) => {
-          if (this.navigationSession.accessToken() !== application.accessToken) {
+          if (
+            !this.isCurrentSession(generation, application.accessToken) ||
+            this.rejectedApplication() !== application
+          ) {
             return;
           }
 
           if (response instanceof HttpErrorResponse && response.status === 401) {
-            this.rejectedApplication.set(null);
             this.navigationSession.clear();
+            this.syncSessionFeedback();
 
             this.resubmitError.set('Please sign in again to resubmit your application.');
             return;

@@ -13,7 +13,7 @@ describe('Login', () => {
 
   function flushAccountContext(
     http: HttpTestingController,
-    status: 'pending_verification' | 'rejected',
+    status: 'pending_verification' | 'rejected' | 'verified',
   ): void {
     const request = http.expectOne({
       method: 'GET',
@@ -33,7 +33,11 @@ describe('Login', () => {
         membership_status: 'invited',
         membership_role: 'owner',
         membership_active: false,
-        verification_status: status === 'pending_verification' ? 'pending' : 'rejected',
+        verification_status: {
+          pending_verification: 'pending',
+          rejected: 'rejected',
+          verified: 'approved',
+        }[status],
         application_status: status,
         can_access_organization_features: false,
       },
@@ -89,6 +93,10 @@ describe('Login', () => {
       expectedMessage: 'Pending Verification. Your application is awaiting admin review.',
     },
     {
+      application: { status: 'verified' },
+      expectedMessage: 'Your organization application has been verified.',
+    },
+    {
       application: {
         status: 'rejected',
         review_note: 'Upload a clearer copy of the registration certificate.',
@@ -96,8 +104,8 @@ describe('Login', () => {
       expectedMessage:
         'Your organization application was rejected. Upload a clearer copy of the registration certificate. Review the feedback and prepare the requested corrections before resubmitting.',
     },
-  ])(
-    'shows $application.status and clears the password after login',
+  ] as const)(
+    'shows $application.status after login and clears the feedback on logout',
     ({ application, expectedMessage }) => {
       const http = TestBed.inject(HttpTestingController);
       const page = fixture.nativeElement as HTMLElement;
@@ -137,10 +145,7 @@ describe('Login', () => {
         },
       });
 
-      flushAccountContext(
-        http,
-        application.status === 'rejected' ? 'rejected' : 'pending_verification',
-      );
+      flushAccountContext(http, application.status);
 
       const applications = http.expectOne({
         method: 'GET',
@@ -164,6 +169,12 @@ describe('Login', () => {
       expect(fixture.componentInstance.form.controls.password.value).toBe('');
       expect(button.disabled).toBe(false);
       expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+
+      TestBed.inject(NavigationSessionService).clear();
+      fixture.detectChanges();
+
+      expect(component.loginMessage()).toBeNull();
+      expect(page.textContent).not.toContain(expectedMessage);
       http.verify();
     },
   );
@@ -422,6 +433,122 @@ describe('Login', () => {
 
     expect(page.querySelector('#correction-file')).toBeNull();
 
+    http.verify();
+  });
+
+  it('clears verification feedback and the application context on logout', () => {
+    const http = signInWithRejectedApplication();
+    const page = fixture.nativeElement as HTMLElement;
+    const session = TestBed.inject(NavigationSessionService);
+    const file = new File(['bad file'], 'certificate.txt', { type: 'text/plain' });
+
+    selectCorrection(page, file).click();
+    component.applicationResume.context.set({
+      draft: null,
+      accountType: 'ngo',
+      email: 'demo@example.com',
+      accessToken: 'test-access-token',
+    });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Your organization application was rejected.');
+    expect(component.correctionError()).toBe('Choose a PDF, JPG or PNG file.');
+
+    session.clear();
+    fixture.detectChanges();
+
+    expect(component.loginMessage()).toBeNull();
+    expect(component.correctionError()).toBeNull();
+    expect(component.correctionMessage()).toBeNull();
+    expect(component.resubmitError()).toBeNull();
+    expect(component.applicationResume.context()).toBeNull();
+    expect(page.textContent).not.toContain('Upload a clearer copy');
+    http.verify();
+  });
+
+  it('clears verification feedback when the session expires', () => {
+    vi.useFakeTimers();
+    try {
+      const http = signInWithRejectedApplication();
+      const session = TestBed.inject(NavigationSessionService);
+      expect(component.loginMessage()).toContain('was rejected');
+
+      vi.advanceTimersByTime(1800 * 1000);
+      fixture.detectChanges();
+
+      expect(session.session().status).toBe('anonymous');
+      expect(component.loginMessage()).toBeNull();
+      expect(component.canResubmit()).toBe(false);
+      http.verify();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears feedback when a different account replaces the session', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const previous = session.account()!;
+    expect(component.loginMessage()).toContain('was rejected');
+
+    session.establishSession({ ...previous, userId: 2 }, 'replacement-token', 1800);
+    fixture.detectChanges();
+
+    expect(session.account()?.userId).toBe(2);
+    expect(component.loginMessage()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+    http.verify();
+  });
+
+  it('ignores application feedback from an invalidated session', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    component.form.setValue({ email: 'demo@example.com', password: 'ExamplePassword123!' });
+    component.submit();
+
+    http.expectOne({ method: 'POST', url: '/api/v1/auth/login' }).flush({
+      data: {
+        access_token: 'test-access-token',
+        expires_in: 1800,
+        user: { user_id: 1, email: 'demo@example.com', role: 'ngo_staff' },
+      },
+    });
+    flushAccountContext(http, 'rejected');
+    const applications = http.expectOne('/api/v1/organization-applications/me');
+
+    const previous = session.account()!;
+    session.clear();
+    session.establishSession(previous, 'test-access-token', 1800);
+    applications.flush({
+      data: [{ application_id: 42, status: 'rejected', review_note: 'Old session feedback.' }],
+    });
+    fixture.detectChanges();
+
+    expect(component.loginMessage()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+    expect(session.isAuthenticated()).toBe(true);
+    http.verify();
+  });
+
+  it('ignores a delayed account-context response after logout during login', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    component.form.setValue({ email: 'demo@example.com', password: 'ExamplePassword123!' });
+    component.submit();
+
+    http.expectOne({ method: 'POST', url: '/api/v1/auth/login' }).flush({
+      data: {
+        access_token: 'test-access-token',
+        expires_in: 1800,
+        user: { user_id: 1, email: 'demo@example.com', role: 'ngo_staff' },
+      },
+    });
+    session.clear();
+    flushAccountContext(http, 'rejected');
+    fixture.detectChanges();
+
+    http.expectNone('/api/v1/organization-applications/me');
+    expect(session.session().status).toBe('anonymous');
+    expect(component.loginMessage()).toBeNull();
     http.verify();
   });
 
