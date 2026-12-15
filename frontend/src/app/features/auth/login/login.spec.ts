@@ -16,16 +16,14 @@ describe('Login', () => {
 
   function flushAccountContext(
     http: HttpTestingController,
-    status: 'pending_verification' | 'rejected'
+    status: 'pending_verification' | 'rejected',
   ): void {
     const request = http.expectOne({
       method: 'GET',
       url: '/api/v1/auth/me',
     });
 
-    expect(
-      request.request.headers.get('Authorization')
-    ).toBe('Bearer test-access-token');
+    expect(request.request.headers.get('Authorization')).toBe('Bearer test-access-token');
 
     request.flush({
       data: {
@@ -38,16 +36,12 @@ describe('Login', () => {
         membership_status: 'invited',
         membership_role: 'owner',
         membership_active: false,
-        verification_status:
-          status === 'pending_verification'
-            ? 'pending'
-            : 'rejected',
+        verification_status: status === 'pending_verification' ? 'pending' : 'rejected',
         application_status: status,
         can_access_organization_features: false,
       },
     });
   }
-
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -55,6 +49,7 @@ describe('Login', () => {
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     }).compileComponents();
 
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture = TestBed.createComponent(Login);
     component = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
@@ -108,77 +103,77 @@ describe('Login', () => {
       expectedMessage:
         'Your organization application was rejected. Upload a clearer copy of the registration certificate. Review the feedback and prepare the requested corrections before resubmitting.',
     },
-  ])('shows $application.status and clears the password after login', ({ application, expectedMessage }) => {
-    const http = TestBed.inject(HttpTestingController);
-    const page = fixture.nativeElement as HTMLElement;
+  ])(
+    'shows $application.status and clears the password after login',
+    ({ application, expectedMessage }) => {
+      const http = TestBed.inject(HttpTestingController);
+      const page = fixture.nativeElement as HTMLElement;
 
-    fixture.componentInstance.form.setValue({
-      email: 'Demo@example.com',
-      password: 'ExamplePassword123!',
-    });
-    fixture.detectChanges();
+      fixture.componentInstance.form.setValue({
+        email: 'Demo@example.com',
+        password: 'ExamplePassword123!',
+      });
+      fixture.detectChanges();
 
-    const button = page.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    button.click();
-    fixture.detectChanges();
+      const button = page.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      button.click();
+      fixture.detectChanges();
 
-    expect(button.disabled).toBe(true);
+      expect(button.disabled).toBe(true);
 
-    const request = http.expectOne({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-    });
+      const request = http.expectOne({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+      });
 
-    expect(request.request.body).toEqual({
-      email: 'demo@example.com',
-      password: 'ExamplePassword123!',
-    });
+      expect(request.request.body).toEqual({
+        email: 'demo@example.com',
+        password: 'ExamplePassword123!',
+      });
 
-    request.flush({
-      data: {
-        access_token: 'test-access-token',
-        token_type: 'bearer',
-        expires_in: 1800,
-        user: {
-          user_id: 1,
-          email: 'demo@example.com',
-          role: 'ngo_staff',
+      request.flush({
+        data: {
+          access_token: 'test-access-token',
+          token_type: 'bearer',
+          expires_in: 1800,
+          user: {
+            user_id: 1,
+            email: 'demo@example.com',
+            role: 'ngo_staff',
+          },
         },
-      },
-    });
+      });
 
-    flushAccountContext(
-      http,
-      application.status === 'rejected'
-        ? 'rejected'
-        : 'pending_verification'
-    );
+      flushAccountContext(
+        http,
+        application.status === 'rejected' ? 'rejected' : 'pending_verification',
+      );
 
-    const applications = http.expectOne({
-      method: 'GET',
-      url: '/api/v1/organization-applications/me',
-    });
+      const applications = http.expectOne({
+        method: 'GET',
+        url: '/api/v1/organization-applications/me',
+      });
 
-    expect(applications.request.headers.get('Authorization'))
-      .toBe('Bearer test-access-token');
+      expect(applications.request.headers.get('Authorization')).toBe('Bearer test-access-token');
 
-    applications.flush({
-      data: [application],
-      pagination: {
-        page: 1,
-        page_size: 20,
-        total_items: 1,
-        total_pages: 1,
-      },
-    });
-    fixture.detectChanges();
+      applications.flush({
+        data: [application],
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_items: 1,
+          total_pages: 1,
+        },
+      });
+      fixture.detectChanges();
 
-    expect(page.querySelector('[role="status"]')?.textContent?.trim())
-      .toBe(expectedMessage);
-    expect(fixture.componentInstance.form.controls.password.value).toBe('');
-    expect(button.disabled).toBe(false);
-    http.verify();
-  });
+      expect(page.querySelector('[role="status"]')?.textContent?.trim()).toBe(expectedMessage);
+      expect(fixture.componentInstance.form.controls.password.value).toBe('');
+      expect(button.disabled).toBe(false);
+      expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+      http.verify();
+    },
+  );
 
   it('shows the API error and allows another attempt after a 401', () => {
     const http = TestBed.inject(HttpTestingController);
@@ -214,10 +209,12 @@ describe('Login', () => {
     });
     fixture.detectChanges();
 
-    expect(page.querySelector('[role="alert"]')?.textContent?.trim())
-      .toBe('Invalid email or password.');
+    expect(page.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Invalid email or password.',
+    );
     expect(page.querySelector('[role="status"]')).toBeNull();
     expect(button.disabled).toBe(false);
+    expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
     http.verify();
   });
   it('shows the login validation summary and the email field error', () => {
@@ -250,12 +247,13 @@ describe('Login', () => {
     );
     fixture.detectChanges();
 
-    expect(page.querySelector('[role="alert"]')?.textContent?.trim())
-      .toBe('Please correct the invalid request fields.');
-    expect(page.querySelector('#login-email-error')?.textContent?.trim())
-      .toBe('Check the email address.');
-    expect(page.querySelector('#login-email')?.getAttribute('aria-invalid'))
-      .toBe('true');
+    expect(page.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Please correct the invalid request fields.',
+    );
+    expect(page.querySelector('#login-email-error')?.textContent?.trim()).toBe(
+      'Check the email address.',
+    );
+    expect(page.querySelector('#login-email')?.getAttribute('aria-invalid')).toBe('true');
 
     http.verify();
   });
@@ -277,17 +275,21 @@ describe('Login', () => {
       },
     });
     flushAccountContext(http, 'rejected');
-    http.expectOne({
-      method: 'GET',
-      url: '/api/v1/organization-applications/me',
-    }).flush({
-      data: [{
-        application_id: 42,
-        status: 'rejected',
-        review_note: 'Upload a clearer copy of the registration certificate.',
-      }],
-      pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
-    });
+    http
+      .expectOne({
+        method: 'GET',
+        url: '/api/v1/organization-applications/me',
+      })
+      .flush({
+        data: [
+          {
+            application_id: 42,
+            status: 'rejected',
+            review_note: 'Upload a clearer copy of the registration certificate.',
+          },
+        ],
+        pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+      });
     fixture.detectChanges();
     return http;
   }
@@ -314,8 +316,9 @@ describe('Login', () => {
     flushAccountContext(http, 'pending_verification');
     fixture.detectChanges();
 
-    expect(page.querySelector('[role="status"]')?.textContent?.trim())
-      .toBe('Pending Verification. Your application is awaiting admin review.');
+    expect(page.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'Pending Verification. Your application is awaiting admin review.',
+    );
     expect(page.querySelector('#resubmit-application')).toBeNull();
     http.verify();
   });
@@ -339,10 +342,12 @@ describe('Login', () => {
     );
     fixture.detectChanges();
 
-    expect(page.querySelector('[role="alert"]')?.textContent?.trim())
-      .toBe('Upload the corrected certificate before resubmitting.');
-    expect(page.querySelector('[role="status"]')?.textContent)
-      .toContain('Upload a clearer copy of the registration certificate.');
+    expect(page.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Upload the corrected certificate before resubmitting.',
+    );
+    expect(page.querySelector('[role="status"]')?.textContent).toContain(
+      'Upload a clearer copy of the registration certificate.',
+    );
     expect(button.disabled).toBe(false);
 
     button.click();
@@ -359,7 +364,7 @@ describe('Login', () => {
     const input = page.querySelector<HTMLInputElement>('#correction-file')!;
     type.value = 'registration_certificate';
     Object.defineProperty(input, 'files', {
-      value: { item: (index: number) => index === 0 ? file : null },
+      value: { item: (index: number) => (index === 0 ? file : null) },
     });
     return page.querySelector<HTMLButtonElement>('fieldset button')!;
   }
@@ -403,8 +408,9 @@ describe('Login', () => {
     selectCorrection(page, file).click();
     fixture.detectChanges();
 
-    expect(page.querySelector('[role="alert"]')?.textContent?.trim())
-      .toBe('Choose a PDF, JPG or PNG file.');
+    expect(page.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Choose a PDF, JPG or PNG file.',
+    );
     http.expectNone('/api/v1/organization-applications/42/documents');
     http.verify();
   });
@@ -414,20 +420,14 @@ describe('Login', () => {
     const session = TestBed.inject(NavigationSessionService);
     const page = fixture.nativeElement as HTMLElement;
 
-    expect(
-      page.querySelector('#resubmit-application')
-    ).not.toBeNull();
+    expect(page.querySelector('#resubmit-application')).not.toBeNull();
 
     session.clear();
     fixture.detectChanges();
 
-    expect(
-      page.querySelector('#resubmit-application')
-    ).toBeNull();
+    expect(page.querySelector('#resubmit-application')).toBeNull();
 
-    expect(
-      page.querySelector('#correction-file')
-    ).toBeNull();
+    expect(page.querySelector('#correction-file')).toBeNull();
 
     http.verify();
   });
@@ -440,9 +440,7 @@ describe('Login', () => {
 
     component.resubmit();
 
-    http.expectNone(
-      '/api/v1/organization-applications/42/resubmit'
-    );
+    http.expectNone('/api/v1/organization-applications/42/resubmit');
 
     http.verify();
   });
@@ -452,17 +450,11 @@ describe('Login', () => {
     const session = TestBed.inject(NavigationSessionService);
     const account = session.account()!;
 
-    session.establishSession(
-      account,
-      'different-token',
-      60
-    );
+    session.establishSession(account, 'different-token', 60);
 
     component.resubmit();
 
-    http.expectNone(
-      '/api/v1/organization-applications/42/resubmit'
-    );
+    http.expectNone('/api/v1/organization-applications/42/resubmit');
 
     http.verify();
   });
@@ -481,15 +473,9 @@ describe('Login', () => {
     component.resubmit();
     fixture.detectChanges();
 
-    expect(
-      fixture.nativeElement.querySelector(
-        '#resubmit-application'
-      )
-    ).toBeNull();
+    expect(fixture.nativeElement.querySelector('#resubmit-application')).toBeNull();
 
-    http.expectNone(
-      '/api/v1/organization-applications/42/resubmit'
-    );
+    http.expectNone('/api/v1/organization-applications/42/resubmit');
 
     http.verify();
   });
@@ -500,20 +486,22 @@ describe('Login', () => {
 
     component.resubmit();
 
-    http.expectOne({
-      method: 'POST',
-      url: '/api/v1/organization-applications/42/resubmit',
-    }).flush(
-      {
-        error: {
-          message: 'Unauthorized',
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/v1/organization-applications/42/resubmit',
+      })
+      .flush(
+        {
+          error: {
+            message: 'Unauthorized',
+          },
         },
-      },
-      {
-        status: 401,
-        statusText: 'Unauthorized',
-      }
-    );
+        {
+          status: 401,
+          statusText: 'Unauthorized',
+        },
+      );
 
     fixture.detectChanges();
 
@@ -521,11 +509,7 @@ describe('Login', () => {
     expect(session.accessToken()).toBeNull();
     expect(session.account()).toBeNull();
 
-    expect(
-      fixture.nativeElement.querySelector(
-        '#resubmit-application'
-      )
-    ).toBeNull();
+    expect(fixture.nativeElement.querySelector('#resubmit-application')).toBeNull();
 
     http.verify();
   });
@@ -562,14 +546,16 @@ describe('Login', () => {
 
     component.resubmit();
 
-    http.expectOne({
-      method: 'POST',
-      url: '/api/v1/organization-applications/42/resubmit',
-    }).flush({
-      data: {
-        status: 'rejected',
-      },
-    });
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/v1/organization-applications/42/resubmit',
+      })
+      .flush({
+        data: {
+          status: 'rejected',
+        },
+      });
 
     fixture.detectChanges();
 
@@ -582,12 +568,15 @@ describe('Login', () => {
   });
 
   it.each([
-    ['business_staff', 'restaurant'],
-    ['business_staff', 'bakery'],
-    ['ngo_staff', 'ngo'],
+    ['business_staff', 'restaurant', 'staff'],
+    ['business_staff', 'bakery', 'staff'],
+    ['ngo_staff', 'ngo', 'staff'],
+    ['business_staff', 'restaurant', 'owner'],
+    ['business_staff', 'bakery', 'owner'],
+    ['ngo_staff', 'ngo', 'owner'],
   ] as const)(
-    'allows approved non-owner login for %s (%s) without application lookup',
-    (role, organizationType) => {
+    'redirects approved %s (%s, %s) without application lookup',
+    (role, organizationType, membershipRole) => {
       const http = TestBed.inject(HttpTestingController);
       const session = TestBed.inject(NavigationSessionService);
 
@@ -598,30 +587,30 @@ describe('Login', () => {
 
       component.submit();
 
-      http.expectOne({
-        method: 'POST',
-        url: '/api/v1/auth/login',
-      }).flush({
-        data: {
-          access_token: 'staff-test-token',
-          token_type: 'bearer',
-          expires_in: 1800,
-          user: {
-            user_id: 5,
-            email: 'staff@example.com',
-            role,
+      http
+        .expectOne({
+          method: 'POST',
+          url: '/api/v1/auth/login',
+        })
+        .flush({
+          data: {
+            access_token: 'staff-test-token',
+            token_type: 'bearer',
+            expires_in: 1800,
+            user: {
+              user_id: 5,
+              email: 'staff@example.com',
+              role,
+            },
           },
-        },
-      });
+        });
 
       const contextRequest = http.expectOne({
         method: 'GET',
         url: '/api/v1/auth/me',
       });
 
-      expect(
-        contextRequest.request.headers.get('Authorization')
-      ).toBe('Bearer staff-test-token');
+      expect(contextRequest.request.headers.get('Authorization')).toBe('Bearer staff-test-token');
 
       contextRequest.flush({
         data: {
@@ -632,7 +621,7 @@ describe('Login', () => {
           organization_id: 20,
           organization_type: organizationType,
           membership_status: 'active',
-          membership_role: 'staff',
+          membership_role: membershipRole,
           membership_active: true,
           verification_status: 'approved',
           application_status: 'verified',
@@ -640,18 +629,20 @@ describe('Login', () => {
         },
       });
 
-      http.expectNone(
-        '/api/v1/organization-applications/me'
-      );
+      http.expectNone('/api/v1/organization-applications/me');
 
       expect(session.isAuthenticated()).toBe(true);
       expect(session.accessToken()).toBe('staff-test-token');
       expect(session.canAccessOrganizationFeatures()).toBe(true);
       expect(component.loginMessage()).toBe('Credentials verified.');
       expect(component.loginError()).toBeNull();
+      expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledExactlyOnceWith(
+        role === 'business_staff' ? '/restaurant/dashboard' : '/ngo/dashboard',
+        { replaceUrl: true },
+      );
 
       http.verify();
-    }
+    },
   );
 
   it('allows Admin login without organization application lookup', () => {
@@ -665,48 +656,54 @@ describe('Login', () => {
 
     component.submit();
 
-    http.expectOne({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-    }).flush({
-      data: {
-        access_token: 'admin-test-token',
-        token_type: 'bearer',
-        expires_in: 1800,
-        user: {
-          user_id: 10,
-          email: 'admin@example.com',
-          role: 'admin',
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+      })
+      .flush({
+        data: {
+          access_token: 'admin-test-token',
+          token_type: 'bearer',
+          expires_in: 1800,
+          user: {
+            user_id: 10,
+            email: 'admin@example.com',
+            role: 'admin',
+          },
         },
-      },
-    });
+      });
 
-    http.expectOne({
-      method: 'GET',
-      url: '/api/v1/auth/me',
-    }).flush({
-      data: {
-        user_id: 10,
-        role: 'admin',
-        account_status: 'active',
-        is_active: true,
-        organization_id: null,
-        organization_type: null,
-        membership_status: null,
-        membership_role: null,
-        membership_active: false,
-        verification_status: null,
-        application_status: null,
-        can_access_organization_features: false,
-      },
-    });
+    http
+      .expectOne({
+        method: 'GET',
+        url: '/api/v1/auth/me',
+      })
+      .flush({
+        data: {
+          user_id: 10,
+          role: 'admin',
+          account_status: 'active',
+          is_active: true,
+          organization_id: null,
+          organization_type: null,
+          membership_status: null,
+          membership_role: null,
+          membership_active: false,
+          verification_status: null,
+          application_status: null,
+          can_access_organization_features: false,
+        },
+      });
 
-    http.expectNone(
-      '/api/v1/organization-applications/me'
-    );
+    http.expectNone('/api/v1/organization-applications/me');
 
     expect(session.isAuthenticated()).toBe(true);
     expect(session.isAdmin()).toBe(true);
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledExactlyOnceWith(
+      '/admin/dashboard',
+      { replaceUrl: true },
+    );
     expect(session.canAccessOrganizationFeatures()).toBe(false);
     expect(component.loginMessage()).toBe('Credentials verified.');
     expect(component.loginError()).toBeNull();
@@ -718,16 +715,13 @@ describe('Login', () => {
     const input = document.createElement('input');
     input.type = 'file';
 
-    const file = new File(
-      ['test certificate'],
-      'corrected-certificate.pdf',
-      { type: 'application/pdf' }
-    );
+    const file = new File(['test certificate'], 'corrected-certificate.pdf', {
+      type: 'application/pdf',
+    });
 
     Object.defineProperty(input, 'files', {
       value: {
-        item: (index: number) =>
-          index === 0 ? file : null,
+        item: (index: number) => (index === 0 ? file : null),
       },
     });
 
@@ -741,14 +735,9 @@ describe('Login', () => {
 
     session.clear();
 
-    component.uploadCorrection(
-      input,
-      'registration_certificate'
-    );
+    component.uploadCorrection(input, 'registration_certificate');
 
-    http.expectNone(
-      '/api/v1/organization-applications/42/documents'
-    );
+    http.expectNone('/api/v1/organization-applications/42/documents');
 
     http.verify();
   });
@@ -758,10 +747,7 @@ describe('Login', () => {
     const session = TestBed.inject(NavigationSessionService);
     const input = createCorrectionInput();
 
-    component.uploadCorrection(
-      input,
-      'registration_certificate'
-    );
+    component.uploadCorrection(input, 'registration_certificate');
 
     const upload = http.expectOne({
       method: 'POST',
@@ -788,10 +774,7 @@ describe('Login', () => {
     const session = TestBed.inject(NavigationSessionService);
     const input = createCorrectionInput();
 
-    component.uploadCorrection(
-      input,
-      'registration_certificate'
-    );
+    component.uploadCorrection(input, 'registration_certificate');
 
     const upload = http.expectOne({
       method: 'POST',
@@ -809,7 +792,7 @@ describe('Login', () => {
       {
         status: 500,
         statusText: 'Internal Server Error',
-      }
+      },
     );
 
     expect(component.correctionError()).toBeNull();
@@ -824,10 +807,7 @@ describe('Login', () => {
     const session = TestBed.inject(NavigationSessionService);
     const input = createCorrectionInput();
 
-    component.uploadCorrection(
-      input,
-      'registration_certificate'
-    );
+    component.uploadCorrection(input, 'registration_certificate');
 
     const upload = http.expectOne({
       method: 'POST',
@@ -836,11 +816,7 @@ describe('Login', () => {
 
     const account = session.account()!;
 
-    session.establishSession(
-      account,
-      'new-session-token',
-      1800
-    );
+    session.establishSession(account, 'new-session-token', 1800);
 
     upload.flush(
       {
@@ -851,7 +827,7 @@ describe('Login', () => {
       {
         status: 401,
         statusText: 'Unauthorized',
-      }
+      },
     );
 
     expect(session.isAuthenticated()).toBe(true);
@@ -866,10 +842,7 @@ describe('Login', () => {
     const session = TestBed.inject(NavigationSessionService);
     const input = createCorrectionInput();
 
-    component.uploadCorrection(
-      input,
-      'registration_certificate'
-    );
+    component.uploadCorrection(input, 'registration_certificate');
 
     const upload = http.expectOne({
       method: 'POST',
@@ -900,34 +873,31 @@ describe('Login', () => {
     const session = TestBed.inject(NavigationSessionService);
     const input = createCorrectionInput();
 
-    component.uploadCorrection(
-      input,
-      'registration_certificate'
-    );
+    component.uploadCorrection(input, 'registration_certificate');
 
-    http.expectOne({
-      method: 'POST',
-      url: '/api/v1/organization-applications/42/documents',
-    }).flush(
-      {
-        error: {
-          message: 'Unauthorized',
+    http
+      .expectOne({
+        method: 'POST',
+        url: '/api/v1/organization-applications/42/documents',
+      })
+      .flush(
+        {
+          error: {
+            message: 'Unauthorized',
+          },
         },
-      },
-      {
-        status: 401,
-        statusText: 'Unauthorized',
-      }
-    );
+        {
+          status: 401,
+          statusText: 'Unauthorized',
+        },
+      );
 
     expect(session.session().status).toBe('anonymous');
     expect(session.accessToken()).toBeNull();
     expect(session.account()).toBeNull();
     expect(component.canResubmit()).toBe(false);
 
-    expect(component.correctionError()).toContain(
-      'Please sign in again'
-    );
+    expect(component.correctionError()).toContain('Please sign in again');
 
     http.verify();
   });
@@ -1171,7 +1141,6 @@ describe('Login', () => {
     'draft',
     'pending_verification',
     'rejected',
-    'verified',
     'suspended',
   ])(
     'shows the profile button for %s status',
@@ -1193,7 +1162,6 @@ describe('Login', () => {
   it.each([
     'pending_verification',
     'rejected',
-    'verified',
     'suspended',
   ])(
     'does not show the registration resume button for %s status',
@@ -1209,6 +1177,38 @@ describe('Login', () => {
 
       expect(continueButton()).toBeNull();
       expect(profileButton()).not.toBeNull();
+    }
+  );
+
+  it.each([
+    ['business_staff', '/restaurant/dashboard'],
+    ['ngo_staff', '/ngo/dashboard'],
+  ])(
+    'preserves verified %s session during dashboard redirect',
+    (role, destination) => {
+      const navigate = vi
+        .spyOn(router, 'navigateByUrl')
+        .mockResolvedValue(true);
+
+      startProfileLogin(role);
+      flushProfileAccountContext('verified');
+
+      http.expectNone({
+        method: 'GET',
+        url: '/api/v1/organization-applications/me',
+      });
+
+      fixture.detectChanges();
+
+      expect(navigate).toHaveBeenCalledWith(
+        destination,
+        { replaceUrl: true }
+      );
+
+      expect(navigationSession.isAuthenticated()).toBe(true);
+      expect(navigationSession.accessToken()).toBe('test-access-token');
+      expect(component.canViewProfile()).toBe(true);
+      expect(continueButton()).toBeNull();
     }
   );
 

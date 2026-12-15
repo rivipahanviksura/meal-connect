@@ -1,0 +1,102 @@
+<section class="feedback" aria-labelledby="feedback-heading">
+  <header>
+    <p class="eyebrow">ORGANIZATION / VERIFICATION</p>
+    <h1 id="feedback-heading">Verification Status &amp; Feedback</h1>
+    <p>Review your organization application and any requested corrections.</p>
+  </header>
+  @if (!canView()) {
+    <p role="alert">
+      Your session or application access is no longer available. Please sign in again.
+    </p>
+    <a routerLink="/login">Sign in</a>
+  } @else {
+    <button type="button" (click)="loadStatus()" [disabled]="loading() || busy()">
+      Refresh status
+    </button>
+    @if (loading()) {
+      <p role="status">Loading verification status...</p>
+    }
+    @if (errorMessage(); as error) {
+      <div class="notice error" role="alert">
+        <p>{{ error }}</p>
+        @for (field of fieldErrors(); track $index) {
+          <p>{{ field }}</p>
+        }
+      </div>
+    }
+    @if (feedbackMessage(); as message) {
+      <p class="notice" role="status">{{ message }}</p>
+    }
+    @if (application(); as app) {
+      <article class="panel">
+        <h2>{{ app.name }}</h2>
+        <p>
+          <strong>Current status:</strong>
+          {{
+            app.status === 'pending_verification'
+              ? 'Pending verification'
+              : app.status === 'verified'
+                ? 'Verified'
+                : app.status === 'rejected'
+                  ? 'Rejected / corrections required'
+                  : app.status === 'draft'
+                    ? 'Draft'
+                    : 'Suspended'
+          }}
+        </p>
+        @if (unlocked()) {
+          <p role="status">Your organization is verified. Protected features are now available.</p>
+        } @else {
+          <p>
+            Protected organization features remain locked unless your account has verified access.
+          </p>
+        }
+        @if (app.status === 'draft') {
+          <a routerLink="/login">Continue application through sign-in</a>
+        }
+        @if (app.status === 'rejected') {
+          <h3>Reviewer feedback</h3>
+          <p class="review-note">
+            {{
+              app.review_note ||
+                'No review note is available. Contact support if you need clarification.'
+            }}
+          </p>
+          @if (canUpload()) {
+            <fieldset [disabled]="busy() || loading()">
+              <legend>Upload corrected document</legend>
+              <label for="correction-document-type">Document type</label>
+              <select
+                id="correction-document-type"
+                [value]="documentType()"
+                (change)="documentType.set($any($event.target).value)"
+              >
+                @for (option of documentTypeOptions; track option.value) {
+                  <option [value]="option.value">{{ option.label }}</option>
+                }
+              </select>
+              <label for="correction-document">Corrected file (PDF, JPG, PNG; maximum 5 MiB)</label>
+              <input
+                #correctionFile
+                id="correction-document"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+              />
+              <button type="button" (click)="uploadCorrection(correctionFile)">
+                Upload correction
+              </button>
+            </fieldset>
+          }
+          @if (canResubmit()) {
+            <p>Complete all required corrections before resubmitting.</p>
+            <button type="button" (click)="onResubmit()" [disabled]="busy() || loading()">
+              Resubmit Application
+            </button>
+          }
+        }
+      </article>
+    } @else if (!loading() && !errorMessage()) {
+      <p>No organization application found yet.</p>
+    }
+  }
+</section>
