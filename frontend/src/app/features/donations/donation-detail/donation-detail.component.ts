@@ -6,14 +6,16 @@ import {
   inject,
   signal,
   computed,
+  effect,
   OnInit,
 } from '@angular/core';
 
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
+import { validDonationDetail, donationDetailError } from '../models/donation-detail-validation';
 
 import {
   DonationOwnerListing,
@@ -41,6 +43,7 @@ import {
   standalone: true,
   imports: [
     DatePipe,
+    RouterLink,
     FormsModule,
     DonationOwnerActionsComponent,
     FoodSafety,
@@ -71,6 +74,24 @@ export class DonationDetailComponent implements OnInit {
   readonly editTitle = signal('');
 
   private loadVersion = 0;
+  private readonly initialToken = this.session.accessToken();
+
+  readonly isOwner = computed(() => {
+    const item = this.donation();
+    const account = this.session.account();
+    return !!item && !!account && account.role === 'business_staff' &&
+      account.organizationId === item.organization_id && this.permissions.canManageDonations();
+  });
+
+  constructor() {
+    effect(() => {
+      if (this.session.accessToken() !== this.initialToken || !this.permissions.canViewDonationDetails()) {
+        this.detail.set(null);
+        this.editing.set(false);
+        this.successMessage.set('');
+      }
+    });
+  }
 
   readonly donation = computed(
     () => this.detail()?.data ?? null,
@@ -134,6 +155,12 @@ export class DonationDetailComponent implements OnInit {
 
     const token = this.session.accessToken();
 
+    this.detail.set(null);
+    if (!token || token !== this.initialToken || this.session.expireSessionIfNeeded() || !this.permissions.canViewDonationDetails()) {
+      this.loading.set(false);
+      this.errorMessage.set('You are not authorized to view this donation.');
+      return;
+    }
     this.loading.set(true);
 
     this.api.getDonationDetails(donationId)
@@ -149,11 +176,22 @@ export class DonationDetailComponent implements OnInit {
         next: response => {
           if (
             version !== this.loadVersion ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
 
+          if (!validDonationDetail(response, donationId)) {
+            this.errorMessage.set('Invalid donation response. Please try again.');
+            this.editing.set(false);
+            return;
+          }
+          const account = this.session.account();
+          if (account?.role === 'business_staff' && account.organizationId !== response.data.organization_id) {
+            this.errorMessage.set('You are not authorized to view this donation.');
+            return;
+          }
           this.detail.set(response);
 
           if (!this.canEdit()) {
@@ -164,7 +202,8 @@ export class DonationDetailComponent implements OnInit {
         error: error => {
           if (
             version !== this.loadVersion ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
@@ -172,22 +211,8 @@ export class DonationDetailComponent implements OnInit {
           this.detail.set(null);
           this.editing.set(false);
 
-          if (error.status === 404) {
-            this.errorMessage.set(
-              'Donation not found.',
-            );
-          } else if (
-            error.status === 401 ||
-            error.status === 403
-          ) {
-            this.errorMessage.set(
-              'You are not authorized to view this donation.',
-            );
-          } else {
-            this.errorMessage.set(
-              'Unable to load donation details.',
-            );
-          }
+          this.errorMessage.set(donationDetailError(error));
+          if (error?.status === 401) this.session.clear();
         },
       });
   }
@@ -268,7 +293,8 @@ export class DonationDetailComponent implements OnInit {
         next: () => {
           if (
             this.donationId() !== donationId ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
@@ -285,7 +311,8 @@ export class DonationDetailComponent implements OnInit {
         error: () => {
           if (
             this.donationId() !== donationId ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
@@ -308,13 +335,8 @@ export class DonationDetailComponent implements OnInit {
 
     this.editing.set(false);
 
-    this.detail.set({
-      data: donation,
-      owner_actions: {
-        can_edit: false,
-        can_cancel: false,
-      },
-    });
+    this.detail.set(null);
+    this.loadDonation();
 
     this.successMessage.set(
       'Donation cancelled successfully.',

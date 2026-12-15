@@ -85,6 +85,14 @@ export const routes: Routes = [
         loadComponent: unavailableFeature,
       },
       {
+        path: 'donations/:id',
+        title: 'Donation Details | Meal Connect',
+        loadComponent: () =>
+          import('./features/donations/donation-detail/donation-detail.component').then(
+            (m) => m.DonationDetailComponent,
+          ),
+      },
+      {
         path: 'donations',
         title: 'Browse Donations | Meal Connect',
         loadComponent: unavailableFeature,
