@@ -401,6 +401,67 @@ describe('AdminDashboardComponent', () => {
     httpMock.verify();
   });
 
+  it('allows authorized admin overview actions', () => {
+    expect(component.sessionAvailable()).toBe(true);
+
+    component.loadOverview();
+
+    flushOverview();
+  });
+
+  it.each(['business_staff', 'ngo_staff'] as const)(
+    'blocks unauthorized admin actions for %s',
+    (role) => {
+      session.setAuthenticatedAccount({
+        userId: 1,
+        role,
+        isActive: true,
+        accountStatus: 'active',
+      });
+
+      expect(component.sessionAvailable()).toBe(false);
+
+      component.loadOverview();
+      component.loadUsers();
+      component.loadQueue();
+      component.openDetail(1);
+      component.prepareDecision();
+      component.submitDecision();
+      component.download(1, 1, 'document.pdf');
+      component.submitModeration();
+      component.submitDocumentReview();
+
+      httpMock.expectNone(
+        (request) => request.url.startsWith('/api/v1/admin/'),
+      );
+
+      fixture.detectChanges();
+
+      expect(
+        fixture.nativeElement.querySelector('.admin-dashboard button'),
+      ).toBeNull();
+    },
+  );
+
+  it('blocks suspended administrator actions', () => {
+    session.setAuthenticatedAccount({
+      userId: 1,
+      role: 'admin',
+      isActive: false,
+      accountStatus: 'suspended',
+    });
+
+    expect(component.sessionAvailable()).toBe(false);
+
+    component.submitDecision();
+    component.submitDocumentReview();
+    component.submitModeration();
+
+    httpMock.expectNone(
+      (request) => request.url.startsWith('/api/v1/admin/'),
+    );
+  });
+
   it('loads pending applications and filters by search', () => {
     fixture.detectChanges();
     flushOverview();
