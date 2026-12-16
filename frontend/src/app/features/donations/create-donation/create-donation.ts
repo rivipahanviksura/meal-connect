@@ -31,6 +31,7 @@ import { finalize, interval, map } from 'rxjs';
 
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 import { DonationApi } from '../services/donation-api';
+import { ActionPermissionsService } from '../../../core/services/action-permissions';
 
 import type {
   Donation,
@@ -242,6 +243,13 @@ export class CreateDonation {
   // ====================================================
 
   private readonly api = inject(DonationApi);
+  private readonly permissions = inject(ActionPermissionsService);
+
+  readonly canCreateDonation = computed(
+    () =>
+      !!this.session.accessToken() &&
+      this.permissions.canCreateDonation(),
+  );
 
   private readonly session = inject(
     NavigationSessionService,
@@ -462,6 +470,8 @@ export class CreateDonation {
       this.donation()?.donation_id !== undefined &&
       !this.saving() &&
       !this.publishing() &&
+      !!this.session.accessToken() &&
+      this.permissions.canPublishDonation() &&
       this.session.isAuthenticated(),
   );
 
@@ -480,11 +490,21 @@ export class CreateDonation {
       return '';
     }
 
+    const now = this.currentTime();
+    const deadline = Date.parse(donation.pickup_deadline);
+
+    if (now >= deadline) {
+      return (
+        'Your donation has expired and is no longer ' +
+        'available for new requests.'
+      );
+    }
+
     const startsAt = Date.parse(
       donation.available_from,
     );
 
-    if (startsAt > this.currentTime()) {
+    if (startsAt > now) {
       return (
         'Your donation is published and will be ' +
         'discoverable by NGOs from ' +
@@ -549,6 +569,13 @@ export class CreateDonation {
   // ====================================================
 
   saveDraft(): void {
+    if (
+      this.session.expireSessionIfNeeded() ||
+      !this.canCreateDonation()
+    ) {
+      return;
+    }
+
     if (
       this.saving() ||
       this.publishing() ||
@@ -783,6 +810,23 @@ export class CreateDonation {
   // ====================================================
 
   publish(): void {
+    if (
+      this.session.expireSessionIfNeeded() ||
+      !this.session.accessToken()
+    ) {
+      this.errorMessage.set(
+        'Your session has expired. Please sign in again.',
+      );
+      return;
+    }
+
+    if (!this.permissions.canPublishDonation()) {
+      this.errorMessage.set(
+        'You do not have permission to publish donations.',
+      );
+      return;
+    }
+
     const donation = this.donation();
 
     if (
@@ -1032,7 +1076,8 @@ export class CreateDonation {
     if (
       !token ||
       !account ||
-      !this.session.isAuthenticated()
+      !this.session.isAuthenticated() ||
+      !this.permissions.canManageDonations()
     ) {
       return null;
     }
