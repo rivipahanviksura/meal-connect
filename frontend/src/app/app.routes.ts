@@ -157,7 +157,7 @@ export const routes: Routes = [
       {
         path: 'history',
         pathMatch: 'full',
-        redirectTo: '/admin/dashboard?tab=organizations',
+        redirectTo: '/admin/dashboard?tab=history',
       },
       {
         path: '',

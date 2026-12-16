@@ -316,3 +316,156 @@ def test_suspended_user_cannot_use_previously_issued_token_on_protected_endpoint
     response = client.get("/api/v1/auth/me", headers=previously_issued_token)
 
     assert response.status_code == 403
+
+
+def test_admin_history_is_reviewable(db, client):
+    add_user(db, 1, UserRole.admin)
+    add_user(db, 2, UserRole.business_staff)
+    add_user(db, 3, UserRole.ngo_staff)
+
+    response = client.patch(
+        "/api/v1/admin/accounts/2/status",
+        headers=headers(1),
+        json={
+            "account_status": "suspended",
+            "reason": "Policy review",
+        },
+    )
+
+    assert response.status_code == 200
+
+    db.add_all([
+        StatusHistory(
+            entity_type="organization",
+            entity_id=10,
+            old_status="pending",
+            new_status="approved",
+            changed_by_user_id=1,
+            change_reason="Evidence approved",
+        ),
+        StatusHistory(
+            entity_type="organization_document",
+            entity_id=11,
+            old_status="pending",
+            new_status="rejected",
+            changed_by_user_id=1,
+            change_reason="Evidence unreadable",
+        ),
+        StatusHistory(
+            entity_type="organization",
+            entity_id=20,
+            old_status=None,
+            new_status="pending",
+            changed_by_user_id=3,
+            change_reason="Application submitted",
+        ),
+    ])
+
+    db.commit()
+
+    url = "/api/v1/admin/history"
+
+    response = client.get(
+        url,
+        headers=headers(1),
+        params={"page_size": 2},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["pagination"]["total_items"] == 3
+    assert body["pagination"]["total_pages"] == 2
+    assert len(body["data"]) == 2
+
+    next_page = client.get(
+        url,
+        headers=headers(1),
+        params={"page": 2, "page_size": 2},
+    )
+
+    assert next_page.status_code == 200
+
+    entries = body["data"] + next_page.json()["data"]
+
+    assert len({
+        entry["status_history_id"]
+        for entry in entries
+    }) == 3
+
+    assert all(
+        entry["changed_by_user_id"] == 1
+        for entry in entries
+    )
+
+    filtered = client.get(
+        url,
+        headers=headers(1),
+        params={"entity_type": "user_account"},
+    )
+
+    assert filtered.status_code == 200
+
+    entry = filtered.json()["data"][0]
+
+    assert entry["entity_id"] == 2
+    assert entry["old_status"] == "active"
+    assert entry["new_status"] == "suspended"
+    assert entry["changed_by_user_id"] == 1
+    assert entry["changed_by_name"] == "User1 Test"
+    assert entry["change_reason"] == "Policy review"
+    assert entry["changed_at"]
+
+    assert "password_hash" not in entry
+    assert "email" not in entry
+
+
+def test_admin_history_requires_active_admin(db, client):
+    add_user(db, 1, UserRole.admin)
+    add_user(db, 2, UserRole.business_staff)
+    add_user(db, 3, UserRole.ngo_staff)
+    add_user(
+        db,
+        4,
+        UserRole.admin,
+        AccountStatus.suspended,
+    )
+
+    url = "/api/v1/admin/history"
+
+    assert client.get(url).status_code == 401
+
+    for user_id in (2, 3, 4):
+        response = client.get(
+            url,
+            headers=headers(user_id),
+        )
+
+        assert response.status_code == 403
+
+    response = client.get(
+        url,
+        headers=headers(1),
+    )
+
+    assert response.status_code == 200
+
+
+def test_admin_history_rejects_invalid_filters(db, client):
+    add_user(db, 1, UserRole.admin)
+
+    url = "/api/v1/admin/history"
+
+    for params in (
+        {"entity_type": "invalid"},
+        {"page": 0},
+        {"page_size": 101},
+    ):
+        response = client.get(
+            url,
+            headers=headers(1),
+            params=params,
+        )
+
+        assert response.status_code == 422

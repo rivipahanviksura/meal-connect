@@ -401,6 +401,122 @@ describe('AdminDashboardComponent', () => {
     httpMock.verify();
   });
 
+
+  it('loads administrative history on demand', () => {
+    component.loadHistory();
+
+    const request = httpMock.expectOne(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    expect(request.request.method).toBe('GET');
+
+    expect(
+      request.request.headers.get('Authorization'),
+    ).toBe('Bearer test-admin-token');
+
+    request.flush({
+      data: [
+        {
+          status_history_id: 1,
+          entity_type: 'user_account',
+          entity_id: 5,
+          old_status: 'active',
+          new_status: 'suspended',
+          changed_by_user_id: 1,
+          changed_by_name: 'Test Admin',
+          change_reason: 'Policy review',
+          changed_at: '2026-12-12T09:00:00Z',
+        },
+      ],
+      pagination: {
+        page: 1,
+        page_size: 20,
+        total_items: 1,
+        total_pages: 1,
+      },
+    });
+
+    expect(component.historyRecords().length).toBe(1);
+
+    expect(
+      component.historyRecords()[0].change_reason,
+    ).toBe('Policy review');
+
+    expect(
+      component.historyPagination()?.total_items,
+    ).toBe(1);
+
+    expect(component.historyLoading()).toBe(false);
+
+    session.clear();
+
+    component.loadHistory();
+
+    httpMock.expectNone(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    expect(component.historyRecords()).toEqual([]);
+    expect(component.historyPagination()).toBeNull();
+  });
+
+
+  it('loads filtered and paginated administrative history', () => {
+    component.historyFilter.set('organization_document');
+
+    component.loadHistory(2);
+
+    const request = httpMock.expectOne(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    expect(
+      request.request.params.get('entity_type'),
+    ).toBe('organization_document');
+
+    expect(
+      request.request.params.get('page'),
+    ).toBe('2');
+
+    expect(
+      request.request.params.get('page_size'),
+    ).toBe('20');
+
+    request.flush({
+      data: [],
+      pagination: {
+        page: 2,
+        page_size: 20,
+        total_items: 0,
+        total_pages: 0,
+      },
+    });
+
+    expect(component.historyLoading()).toBe(false);
+  });
+
+
+  it('handles administrative history API errors', () => {
+    component.loadHistory();
+
+    const request = httpMock.expectOne(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    request.flush(
+      {},
+      {
+        status: 500,
+        statusText: 'Internal Server Error',
+      },
+    );
+
+    expect(component.historyLoading()).toBe(false);
+    expect(component.historyError()).toBeTruthy();
+    expect(component.historyRecords()).toEqual([]);
+  });
+
   it('allows authorized admin overview actions', () => {
     expect(component.sessionAvailable()).toBe(true);
 

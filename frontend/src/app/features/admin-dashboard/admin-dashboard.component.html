@@ -85,6 +85,213 @@
       <p class="status-err" role="alert">{{ error() }}</p>
     }
 
+
+    @if (activeTab() === 'history') {
+      <section
+        class="records-section"
+        aria-label="Administrative audit history"
+      >
+        <div class="records-header">
+          <h2>Administrative History</h2>
+
+          <button
+            type="button"
+            (click)="loadHistory(historyPagination()?.page ?? 1)"
+            [disabled]="historyLoading()"
+          >
+            Refresh
+          </button>
+        </div>
+
+        <label for="history-filter">Record type</label>
+
+        <select
+          id="history-filter"
+          [ngModel]="historyFilter()"
+          (ngModelChange)="historyFilter.set($event); loadHistory()"
+          [disabled]="historyLoading()"
+        >
+          <option value="">All administrative changes</option>
+          <option value="user_account">User Accounts</option>
+          <option value="organization">Organizations</option>
+          <option value="organization_document">
+            Verification Documents
+          </option>
+        </select>
+
+        @if (historyLoading()) {
+          <p role="status">
+            Loading administrative history...
+          </p>
+        } @else if (historyError(); as message) {
+          <p class="status-err" role="alert">
+            {{ message }}
+          </p>
+        } @else if (historyRecords().length === 0) {
+          <p class="empty-state">
+            No administrative changes found.
+          </p>
+        } @else {
+          <div class="table-container history-table-container">
+  <table class="history-table" aria-label="Administrative changes">
+    <thead>
+      <tr>
+        <th scope="col">Record</th>
+        <th scope="col">Status Change</th>
+        <th scope="col">Administrator</th>
+        <th scope="col">Reason</th>
+        <th scope="col">Date &amp; Time</th>
+      </tr>
+    </thead>
+
+    <tbody>
+      @for (
+        entry of historyRecords();
+        track entry.status_history_id
+      ) {
+        <tr>
+          <td>
+            <strong class="history-record-name">
+              @switch (entry.entity_type) {
+                @case ('user_account') {
+                  User Account
+                }
+                @case ('organization') {
+                  Organization
+                }
+                @case ('organization_document') {
+                  Verification Document
+                }
+              }
+            </strong>
+
+            <small class="history-secondary">
+              #{{ entry.entity_id }}
+            </small>
+          </td>
+
+          <td>
+            <div class="history-transition">
+              <span
+                class="record-status history-status"
+                [class.status-active]="
+                  ['active', 'approved', 'verified'].includes(
+                    entry.old_status ?? ''
+                  )
+                "
+                [class.history-negative]="
+                  ['suspended', 'rejected', 'disabled'].includes(
+                    entry.old_status ?? ''
+                  )
+                "
+              >
+                {{ entry.old_status?.replaceAll('_', ' ') ?? '—' }}
+              </span>
+
+              <span class="history-arrow" aria-label="changed to">
+                →
+              </span>
+
+              <span
+                class="record-status history-status"
+                [class.status-active]="
+                  ['active', 'approved', 'verified'].includes(
+                    entry.new_status
+                  )
+                "
+                [class.history-negative]="
+                  ['suspended', 'rejected', 'disabled'].includes(
+                    entry.new_status
+                  )
+                "
+                [class.status-suspended]="
+                  ['pending', 'pending_verification'].includes(
+                    entry.new_status
+                  )
+                "
+              >
+                {{ entry.new_status.replaceAll('_', ' ') }}
+              </span>
+            </div>
+          </td>
+
+          <td>
+            <strong class="history-admin-name">
+              {{ entry.changed_by_name }}
+            </strong>
+
+            <small class="history-secondary">
+              Admin #{{ entry.changed_by_user_id }}
+            </small>
+          </td>
+
+          <td class="history-reason">
+            @if (
+              entry.change_reason &&
+              entry.change_reason.length > 80
+            ) {
+              <details>
+                <summary>
+                  {{ entry.change_reason.slice(0, 80) }}…
+                </summary>
+                <p>{{ entry.change_reason }}</p>
+              </details>
+            } @else {
+              {{ entry.change_reason ?? '—' }}
+            }
+          </td>
+
+          <td>
+            <time [attr.datetime]="entry.changed_at">
+              <strong class="history-date">
+                {{ entry.changed_at | date: 'dd MMM yyyy' }}
+              </strong>
+
+              <small class="history-secondary">
+                {{ entry.changed_at | date: 'HH:mm:ss ZZZZZ' }}
+              </small>
+            </time>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+        }
+
+        @if (historyPagination(); as page) {
+          @if (page.total_pages > 0) {
+            <div class="pagination">
+              <button
+                type="button"
+                (click)="loadHistory(page.page - 1)"
+                [disabled]="page.page <= 1 || historyLoading()"
+              >
+                Previous
+              </button>
+
+              <span>
+                Page {{ page.page }}
+                of {{ page.total_pages }}
+                — {{ page.total_items }} changes
+              </span>
+
+              <button
+                type="button"
+                (click)="loadHistory(page.page + 1)"
+                [disabled]="
+                  page.page >= page.total_pages ||
+                  historyLoading()
+                "
+              >
+                Next
+              </button>
+            </div>
+          }
+        }
+      </section>
+    }
+
     @if (activeTab() === 'organizations') {
       <section class="records-section">
         <div class="records-header">
@@ -485,7 +692,13 @@
                     Review & Confirm
                   </button>
                 } @else {
-                  <p>Confirm document {{ documentDecision() }}?</p>
+                  <p>
+                    Confirm document
+                    #{{ selectedDocument()?.document_id }}
+                    as {{ documentDecision() }}?
+                    This decision affects organization
+                    verification eligibility.
+                  </p>
 
                   <button
                     class="primary-action"
@@ -589,8 +802,10 @@
               <div class="decision-confirmation">
                 <p>
                   Confirm organization decision:
-                  <strong>{{ decision() }}</strong
-                  >?
+                  <strong>{{ decision() }}</strong>
+                  for {{ d.name }}?
+                  This decision affects the organization's
+                  verification status and access.
                 </p>
 
                 <button
@@ -622,14 +837,14 @@
           <ul>
             @for (r of d.reviews; track r.verification_id) {
               <li>
-                {{ r.decision }} - {{ r.review_note }} ({{
+                {{ r.decision }} - {{ r.review_note }} — {{ r.reviewer_name ?? 'Unknown reviewer' }} ({{
                   (r.reviewed_at | date: 'dd MMM yyyy, HH:mm') ?? '—'
                 }})
               </li>
             }
             @for (s of d.status_history; track s.status_history_id) {
               <li>
-                {{ s.old_status ?? 'none' }} -> {{ s.new_status }} ({{
+                {{ s.old_status ?? 'none' }} -> {{ s.new_status }} — {{ s.changed_by_name ?? 'Unknown actor' }} — {{ s.change_reason ?? 'No reason recorded' }} ({{
                   (s.changed_at | date: 'dd MMM yyyy, HH:mm') ?? '—'
                 }})
               </li>
@@ -773,6 +988,16 @@
             <p>
               New status:
               <strong>{{ moderationStatus() }}</strong>
+            </p>
+
+            <p>
+              @if (moderationStatus() === 'suspended') {
+                Suspension prevents the user from
+                accessing protected account operations.
+              } @else {
+                Activation restores access subject to
+                the user's role and verification status.
+              }
             </p>
 
             <label for="moderation-reason"> Moderation reason (10–2000 characters) </label>

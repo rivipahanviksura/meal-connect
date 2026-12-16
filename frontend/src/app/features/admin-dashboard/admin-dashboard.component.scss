@@ -355,3 +355,85 @@ button:not(.primary-action):not(.approve-document):not(.reject-document):not(:di
   nav button { padding: .65rem .75rem; }
   .overview-card { padding: 1rem; }
 }
+
+
+/* MEAL-145 History Table */
+
+.history-table {
+  min-width: 740px;
+  table-layout: fixed;
+  font-size: 0.82rem;
+}
+
+.history-table th {
+  padding: 0.85rem 0.7rem;
+  white-space: normal;
+}
+
+.history-table td {
+  padding: 0.8rem 0.7rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.history-table th:nth-child(1) { width: 18%; }
+.history-table th:nth-child(2) { width: 27%; }
+.history-table th:nth-child(3) { width: 16%; }
+.history-table th:nth-child(4) { width: 23%; }
+.history-table th:nth-child(5) { width: 16%; }
+
+.history-table tbody tr:nth-child(even) {
+  background: #f8fbf9;
+}
+
+.history-table tbody tr:hover {
+  background: #eef8f1;
+}
+
+.history-record-name,
+.history-admin-name,
+.history-date {
+  display: block;
+  font-weight: 600;
+}
+
+.history-secondary {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.history-transition {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.history-status {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.history-negative {
+  color: #991b1b;
+  background: #fee2e2;
+}
+
+.history-arrow {
+  color: var(--muted);
+}
+
+.history-reason {
+  color: #52695c;
+}
+
+.history-reason summary {
+  cursor: pointer;
+}
+
+.history-reason details p {
+  margin-top: 0.5rem;
+  white-space: pre-wrap;
+}

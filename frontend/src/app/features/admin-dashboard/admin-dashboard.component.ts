@@ -13,6 +13,8 @@ import {
   AdminDecisionType,
   AdminDocumentDecision,
   AdminDonationRecord,
+  AdminHistoryEntity,
+  AdminHistoryRecord,
   AdminModerationStatus,
   AdminOrganizationRecord,
   AdminOrgType,
@@ -151,10 +153,21 @@ export class AdminDashboardComponent implements OnInit {
     this.search.set('');
     this.statusFilter.set('pending');
     this.typeFilter.set('');
+    this.historyRecords.set([]);
+    this.historyPagination.set(null);
+    this.historyError.set(null);
+    this.historyLoading.set(false);
+    this.historyFilter.set('');
     this.activeTab.set('organizations');
   }
 
-  readonly tabs: AdminTabKey[] = ['organizations', 'accounts', 'donations', 'requests'];
+  readonly tabs: AdminTabKey[] = ['organizations', 'accounts', 'donations', 'requests', 'history'];
+  readonly historyRecords = signal<AdminHistoryRecord[]>([]);
+  readonly historyPagination = signal<AdminPagination | null>(null);
+  readonly historyLoading = signal(false);
+  readonly historyError = signal<string | null>(null);
+  readonly historyFilter = signal<AdminHistoryEntity | ''>('');
+
   readonly activeTab = signal<AdminTabKey>('organizations');
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
@@ -273,6 +286,10 @@ export class AdminDashboardComponent implements OnInit {
       if (!this.ensureSession()) return;
       const tab = this.tabs.find((item) => item === params.get('tab'));
       this.activeTab.set(tab ?? 'organizations');
+
+      if (tab === 'history') {
+        this.loadHistory();
+      }
     });
     this.loadQueue();
     this.loadOverview();
@@ -286,11 +303,46 @@ export class AdminDashboardComponent implements OnInit {
     if (!this.ensureSession() || !this.tabs.includes(tab)) return;
     if (!this.router || !this.route) {
       this.activeTab.set(tab);
+
+      if (tab === 'history') {
+        this.loadHistory();
+      }
+
       return;
     }
     void this.router.navigate(['/admin/dashboard'], { queryParams: { tab } }).catch(() => {
       if (this.ensureSession())
         this.error.set('Unable to change dashboard section. Please try again.');
+    });
+  }
+
+  loadHistory(page = 1): void {
+    if (!this.ensureSession() || this.historyLoading()) {
+      return;
+    }
+
+    this.historyLoading.set(true);
+    this.historyError.set(null);
+    this.historyRecords.set([]);
+    this.historyPagination.set(null);
+
+    this.sessionBound(
+      this.service.getHistory({
+        page,
+        page_size: 20,
+        entity_type: this.historyFilter() || undefined,
+      }),
+    ).subscribe({
+      next: (response) => {
+        this.historyRecords.set(response.data);
+        this.historyPagination.set(response.pagination);
+        this.historyLoading.set(false);
+      },
+
+      error: (err: Error) => {
+        this.historyError.set(err.message);
+        this.historyLoading.set(false);
+      },
     });
   }
 
