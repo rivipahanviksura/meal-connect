@@ -1,6 +1,6 @@
 ﻿import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { describe, beforeEach, it, expect } from 'vitest';
+import { describe, beforeEach, it, expect, vi } from 'vitest';
 
 import {
   DonationRecords,
@@ -56,9 +56,9 @@ describe('MEAL-234 Donation Records', () => {
     const page = render([donation]);
 
     expect(page.textContent).toContain('QA Vegetable Rice');
-    expect(page.textContent).toContain('cooked_meals');
+    expect(page.textContent).toContain('Cooked Meals');
     expect(page.textContent).toContain('25.00');
-    expect(page.textContent).toContain('portions');
+    expect(page.textContent).toContain('Portions');
     expect(page.textContent).toContain('Available');
 
     expect(page.querySelectorAll('tbody tr')).toHaveLength(1);
@@ -81,8 +81,53 @@ describe('MEAL-234 Donation Records', () => {
     ).map(badge => badge.textContent?.trim());
 
     expect(badges).toEqual(
-      statuses.map(status => DONATION_STATUS_LABELS[status]),
+      statuses.map(status =>
+        status === 'expired'
+          ? 'Unavailable'
+          : DONATION_STATUS_LABELS[status]
+      ),
     );
+  });
+
+  it('displays expired available donations as unavailable', () => {
+    const page = render([{
+      ...donation,
+      pickup_deadline: '2020-01-01T00:00:00Z',
+    }]);
+
+    const badge = page.querySelector('tbody .mc-status');
+
+    expect(badge?.textContent?.trim()).toBe('Unavailable');
+    expect(badge?.classList.contains('mc-status--error')).toBe(true);
+  });
+
+  it('automatically updates when the pickup deadline passes', () => {
+    fixture.destroy();
+    vi.useFakeTimers();
+
+    try {
+      vi.setSystemTime(new Date('2026-12-16T06:00:00Z'));
+      fixture = TestBed.createComponent(DonationRecords);
+
+      const page = render([{
+        ...donation,
+        pickup_deadline: '2026-12-16T06:00:02Z',
+      }]);
+
+      expect(page.querySelector('tbody .mc-status')
+        ?.textContent?.trim()).toBe('Available');
+
+      vi.advanceTimersByTime(2000);
+      fixture.detectChanges();
+
+      const badge = page.querySelector('tbody .mc-status');
+
+      expect(badge?.textContent?.trim()).toBe('Unavailable');
+      expect(badge?.classList.contains('mc-status--error')).toBe(true);
+    } finally {
+      fixture.destroy();
+      vi.useRealTimers();
+    }
   });
 
   it('links to the correct Restaurant donation detail page', () => {

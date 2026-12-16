@@ -6,13 +6,13 @@
 
     <div class="page-actions">
       @if (canCreate()) {
-        <a routerLink="/restaurant/donations/create">
+        <a class="action-primary" routerLink="/restaurant/donations/create">
           Create Donation
         </a>
       }
 
       @if (view.kind !== 'sign-in' && view.kind !== 'forbidden') {
-        <a routerLink="/restaurant/dashboard">
+        <a class="action-secondary" routerLink="/restaurant/dashboard">
           Back to Dashboard
         </a>
 

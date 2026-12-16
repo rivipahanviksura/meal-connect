@@ -38,3 +38,93 @@
     flex-direction: column;
   }
 }
+
+/* Modern restaurant dashboard action buttons */
+
+
+.dashboard-actions a,
+.dashboard-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 12px 20px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 150ms ease,
+              box-shadow 150ms ease;
+}
+
+.dashboard-actions .action-primary {
+  background: #166534;
+  color: #ffffff;
+  border-color: #166534;
+}
+
+.dashboard-actions .action-primary::before {
+  content: "+";
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.dashboard-actions .action-primary:hover {
+  background: #14532d;
+  box-shadow: 0 3px 8px rgba(22, 101, 52, 0.15);
+}
+
+.dashboard-actions .action-secondary {
+  background: #f0fdf4;
+  color: #166534;
+  border-color: #166534;
+}
+
+.dashboard-actions .action-secondary::before {
+  content: "→";
+  font-size: 1.1rem;
+}
+
+.dashboard-actions .action-secondary:hover {
+  background: #dcfce7;
+}
+
+.dashboard-actions button {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.dashboard-actions button::before {
+  content: "↻";
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.dashboard-actions button:hover:not(:disabled) {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+.dashboard-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dashboard-actions a:focus-visible,
+.dashboard-actions button:focus-visible {
+  outline: 3px solid var(--mc-focus-color);
+  outline-offset: 3px;
+}
+
+@media (max-width: 479px) {
+  .dashboard-actions a,
+  .dashboard-actions button {
+    width: 100%;
+  }
+}

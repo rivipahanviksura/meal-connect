@@ -1,5 +1,12 @@
-﻿import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import { DatePipe } from '@angular/common';
+﻿import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { DatePipe, TitleCasePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
 import type {
@@ -25,7 +32,7 @@ export type DonationRecord = Pick<
 @Component({
   selector: 'app-donation-records',
   standalone: true,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, TitleCasePipe, RouterLink],
   templateUrl: './donation-records.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -34,8 +41,50 @@ export class DonationRecords {
 
   protected readonly statusLabels = DONATION_STATUS_LABELS;
 
-  protected statusClass(status: DonationStatus): string {
-    switch (status) {
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly currentTime = signal(Date.now());
+
+  constructor() {
+    const timer = setInterval(() => {
+      this.currentTime.set(Date.now());
+    }, 1000);
+
+    this.destroyRef.onDestroy(() => clearInterval(timer));
+  }
+
+  protected isUnavailable(donation: DonationRecord): boolean {
+    if (donation.status === 'expired') {
+      return true;
+    }
+
+    const activeStatuses: DonationStatus[] = [
+      'available',
+      'partially_allocated',
+      'fully_allocated',
+    ];
+
+    if (!activeStatuses.includes(donation.status)) {
+      return false;
+    }
+
+    const deadline = Date.parse(donation.pickup_deadline);
+
+    return Number.isFinite(deadline) &&
+      this.currentTime() >= deadline;
+  }
+
+  protected statusLabel(donation: DonationRecord): string {
+    return this.isUnavailable(donation)
+      ? 'Unavailable'
+      : this.statusLabels[donation.status];
+  }
+
+  protected statusClass(donation: DonationRecord): string {
+    if (this.isUnavailable(donation)) {
+      return 'mc-status--error';
+    }
+
+    switch (donation.status) {
       case 'available':
       case 'collected':
         return 'mc-status--success';
@@ -47,7 +96,7 @@ export class DonationRecords {
         return 'mc-status--expired';
 
       case 'cancelled':
-        return 'mc-status--error';
+        return 'mc-status--error mc-status--cancelled';
 
       default:
         return 'mc-status--info';
