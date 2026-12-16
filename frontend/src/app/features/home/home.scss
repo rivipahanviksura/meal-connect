@@ -1,0 +1,17 @@
+:host { display: block; }
+.home { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(2rem, 5vw, 4rem); padding: clamp(1rem, 4vw, 3.5rem); }
+.eyebrow { color: #1b7644; font-size: .76rem; font-weight: 800; letter-spacing: .13em; }
+h1 { margin: 1rem 0; color: #173d2b; font-size: clamp(2.4rem, 4.8vw, 4.2rem); line-height: 1.08; letter-spacing: -.045em; }
+h1 span { color: #e9780c; }
+.hero-copy > p:not(.hero-note) { max-width: 33rem; color: #506458; font-size: 1.08rem; line-height: 1.7; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.75rem; }
+.button { display: inline-flex; align-items: center; gap: 1.5rem; justify-content: center; padding: .85rem 1.3rem; border: 1px solid #17663b; border-radius: .65rem; text-decoration: none; font-weight: 700; }
+.primary { background: #17663b; color: white; } .primary:hover { background: #104c2a; }
+.secondary { color: #17663b; background: white; } .secondary:hover { background: #f1f8f3; }
+.button:focus-visible { outline: 3px solid #e9780c; outline-offset: 3px; }
+.hero-note { margin-top: 2rem; color: #687b70; font-size: .85rem; }
+.hero-image { position: relative; }
+.hero-image img { display: block; width: 100%; aspect-ratio: 1.18; object-fit: cover; border-radius: 1.2rem; }
+.image-caption { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; padding: .85rem 1rem; border-radius: .7rem; background: rgba(255,255,255,.94); color: #245339; font-weight: 700; font-size: .87rem; }
+.image-caption span { color: #e9780c; margin-right: .35rem; }
+@media (max-width: 768px) { .home { grid-template-columns: 1fr; padding: .7rem; gap: 1.5rem; } .hero-image img { aspect-ratio: 1.5; } h1 { font-size: clamp(2.3rem, 10vw, 3.5rem); } }

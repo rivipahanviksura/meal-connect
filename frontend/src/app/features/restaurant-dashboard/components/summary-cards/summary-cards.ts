@@ -14,6 +14,7 @@ export interface DashboardMetric {
   selector: 'app-restaurant-summary-cards',
   standalone: true,
   templateUrl: './summary-cards.html',
+  styleUrl: './summary-cards.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SummaryCards {
