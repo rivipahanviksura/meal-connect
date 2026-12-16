@@ -6,13 +6,13 @@
 
     <div class="dashboard-actions">
       @if (canCreate()) {
-        <a routerLink="/restaurant/donations/create">
+        <a class="action-primary" routerLink="/restaurant/donations/create">
           Create Donation
         </a>
       }
 
       @if (view.kind !== 'sign-in' && view.kind !== 'forbidden') {
-        <a routerLink="/restaurant/donations">
+        <a class="action-secondary" routerLink="/restaurant/donations">
           My Donations
         </a>
 
@@ -64,7 +64,7 @@
         <header class="dashboard-header">
           <h2 id="recent-heading">Recent Donations</h2>
 
-          <a routerLink="/restaurant/donations">
+          <a class="action-secondary" routerLink="/restaurant/donations">
             View all donations
           </a>
         </header>

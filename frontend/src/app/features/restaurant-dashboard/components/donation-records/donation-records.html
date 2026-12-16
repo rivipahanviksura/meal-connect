@@ -9,7 +9,7 @@
     aria-label="Donation records"
     tabindex="0"
   >
-    <table class="mc-table">
+    <table class="mc-table restaurant-donation-table">
       <caption>Donation records</caption>
       <thead>
         <tr>
@@ -27,16 +27,16 @@
           <tr>
             <th scope="row">{{ donation.title }}</th>
 
-            <td>{{ donation.category }}</td>
+            <td>{{ donation.category.split('_').join(' ') | titlecase }}</td>
 
             <td>
               {{ donation.total_quantity }}
-              {{ donation.quantity_unit }}
+              {{ donation.quantity_unit | titlecase }}
             </td>
 
             <td>
-              <span class="mc-status" [class]="statusClass(donation.status)">
-                {{ statusLabels[donation.status] }}
+              <span class="mc-status" [class]="statusClass(donation)">
+                {{ statusLabel(donation) }}
               </span>
             </td>
 
