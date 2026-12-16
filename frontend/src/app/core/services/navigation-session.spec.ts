@@ -212,6 +212,127 @@ describe('NavigationSessionService – MEAL-71', () => {
     expect(service.isAuthenticated()).toBe(false);
   });
 
+
+  it('uses the original login start time for expiration', () => {
+    const loginStartedAt = Date.now();
+
+    vi.advanceTimersByTime(15000);
+
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+      loginStartedAt,
+    );
+
+    vi.advanceTimersByTime(44999);
+
+    expect(service.isAuthenticated()).toBe(true);
+
+    vi.advanceTimersByTime(1);
+
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.accessToken()).toBeNull();
+  });
+
+  it('rejects a consumed lifetime during session establishment', () => {
+    const loginStartedAt = Date.now();
+
+    vi.advanceTimersByTime(60000);
+
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+      loginStartedAt,
+    );
+
+    expect(service.session().status).toBe('error');
+    expect(service.accessToken()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('caps the session lifetime at the JWT exp claim', () => {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    const start = Date.now();
+
+    const token =
+      'e30.' +
+      btoa(JSON.stringify({ exp: start / 1000 + 10 })) +
+      '.mock';
+
+    service.establishSession(
+      restaurant,
+      token,
+      60,
+      start,
+    );
+
+    vi.advanceTimersByTime(9999);
+
+    expect(service.isAuthenticated()).toBe(true);
+
+    vi.advanceTimersByTime(1);
+
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.accessToken()).toBeNull();
+  });
+
+  it('rejects an already expired JWT', () => {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    const token =
+      'e30.' +
+      btoa(JSON.stringify({ exp: Date.now() / 1000 })) +
+      '.mock';
+
+    service.establishSession(restaurant, token, 60);
+
+    expect(service.session().status).toBe('error');
+    expect(service.accessToken()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects malformed JWT expiration claims', () => {
+    const token =
+      'e30.' +
+      btoa(JSON.stringify({ exp: 'invalid' })) +
+      '.mock';
+
+    service.establishSession(restaurant, token, 60);
+
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.accessToken()).toBeNull();
+  });
+
+  it('does not revive an expired session after delayed context refresh', () => {
+    const response = new Subject<NavigationAccount>();
+
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+    );
+
+    accountContextApi.getAccountContext.mockReturnValue(
+      response.asObservable(),
+    );
+
+    const result = vi.fn();
+
+    service.refreshAccountContext().subscribe(result);
+
+    vi.advanceTimersByTime(60000);
+
+    response.next(restaurant);
+    response.complete();
+
+    expect(result).toHaveBeenCalledWith(false);
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.accessToken()).toBeNull();
+  });
+
   it('clears the access token on logout', () => {
     service.establishSession(restaurant, 'test-token', 60);
 
