@@ -1,0 +1,62 @@
+﻿@if (records().length === 0) {
+  <p class="mc-feedback" role="status">
+    No donation records found.
+  </p>
+} @else {
+  <div
+    class="mc-table-scroll"
+    role="region"
+    aria-label="Donation records"
+    tabindex="0"
+  >
+    <table class="mc-table">
+      <caption>Donation records</caption>
+      <thead>
+        <tr>
+          <th scope="col">Donation</th>
+          <th scope="col">Category</th>
+          <th scope="col">Quantity</th>
+          <th scope="col">Status</th>
+          <th scope="col">Pickup Deadline (SL time)</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        @for (donation of records(); track donation.donation_id) {
+          <tr>
+            <th scope="row">{{ donation.title }}</th>
+
+            <td>{{ donation.category }}</td>
+
+            <td>
+              {{ donation.total_quantity }}
+              {{ donation.quantity_unit }}
+            </td>
+
+            <td>
+              <span class="mc-status" [class]="statusClass(donation.status)">
+                {{ statusLabels[donation.status] }}
+              </span>
+            </td>
+
+            <td>
+              <time [attr.datetime]="donation.pickup_deadline">
+                {{ donation.pickup_deadline | date:'MMM d, y, h:mm a':'+0530' }}
+              </time>
+            </td>
+
+            <td>
+              <a
+                [routerLink]="['/restaurant/donations', donation.donation_id]"
+                [attr.aria-label]="'View details for ' + donation.title"
+              >
+                View Details
+              </a>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
