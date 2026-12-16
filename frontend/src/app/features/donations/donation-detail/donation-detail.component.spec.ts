@@ -83,6 +83,11 @@ describe('Donation Detail RBAC Integration', () => {
       storage_instructions: 'Keep refrigerated',
       allergen_info: 'Contains milk',
     },
+    organization: {
+      organization_id: 10,
+      name: 'Test Restaurant',
+      type: 'restaurant',
+    },
     owner_actions: {
       can_edit: true,
       can_cancel: true,
@@ -140,6 +145,19 @@ describe('Donation Detail RBAC Integration', () => {
 
     expect(component.donation()?.title)
       .toBe('Surplus food donation');
+
+    const pageText = harness.routeNativeElement?.textContent ?? '';
+
+    expect(pageText).toContain('Test Restaurant');
+    expect(pageText).toContain('Restaurant');
+    expect(pageText).toContain('Remaining Quantity');
+    expect(pageText).toContain('20.00 portions');
+    expect(pageText).toContain('Pickup Deadline');
+    expect(pageText).toContain('Main Street');
+    expect(pageText).toContain('Colombo');
+    expect(pageText).toContain('Keep refrigerated');
+    expect(pageText).toContain('Contains milk');
+    expect(pageText).toContain('Food safety notice');
 
     expect(permissions.canViewDonationDetails()).toBe(true);
     expect(component.isOwner()).toBe(false);
