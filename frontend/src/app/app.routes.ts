@@ -32,7 +32,9 @@ export const routes: Routes = [
       {
         path: 'dashboard',
         title: 'Restaurant Dashboard | Meal Connect',
-        loadComponent: unavailableFeature,
+        loadComponent: () =>
+          import('./features/restaurant-dashboard/dashboard/restaurant-dashboard')
+            .then(m => m.RestaurantDashboard),
       },
       {
         path: 'donations/create',
@@ -53,7 +55,9 @@ export const routes: Routes = [
       {
         path: 'donations',
         title: 'My Donations | Meal Connect',
-        loadComponent: unavailableFeature,
+        loadComponent: () =>
+          import('./features/restaurant-dashboard/my-donations/my-donations')
+            .then(m => m.MyDonations),
       },
       {
         path: 'requests',

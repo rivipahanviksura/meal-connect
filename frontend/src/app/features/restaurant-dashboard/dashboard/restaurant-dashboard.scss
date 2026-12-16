@@ -1,0 +1,40 @@
+﻿.restaurant-dashboard {
+  display: grid;
+  gap: var(--mc-space-4);
+  min-width: 0;
+}
+
+.dashboard-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mc-space-3);
+}
+
+.dashboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mc-space-3);
+}
+
+.dashboard-actions a,
+.dashboard-actions button {
+  min-height: var(--mc-control-min-height);
+  display: inline-flex;
+  align-items: center;
+  padding: var(--mc-space-2) var(--mc-space-3);
+}
+
+@media (max-width: 479px) {
+  .dashboard-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .dashboard-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
