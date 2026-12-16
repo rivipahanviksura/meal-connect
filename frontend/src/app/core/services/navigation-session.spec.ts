@@ -1,5 +1,6 @@
 
 import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationSessionService } from './navigation-session';
 import { vi } from 'vitest';
 import { Subject, of, throwError } from 'rxjs';
@@ -418,6 +419,262 @@ describe('NavigationSessionService – MEAL-71', () => {
     expect(service.session().status).toBe('error');
     expect(service.account()).toBeNull();
     expect(service.accessToken()).toBeNull();
+  });
+
+  it.each([0, 408, 429, 500, 502, 503, 504])(
+    'preserves authenticated session after temporary context failure %s',
+    status => {
+      service.establishSession(
+        restaurant,
+        'test-token',
+        60,
+      );
+
+      accountContextApi.getAccountContext.mockReturnValue(
+        throwError(() => new HttpErrorResponse({
+          status,
+        })),
+      );
+
+      const result = vi.fn();
+
+      service.refreshAccountContext().subscribe(result);
+
+      expect(result).toHaveBeenCalledWith(false);
+      expect(service.session().status).toBe('authenticated');
+      expect(service.account()).toEqual(restaurant);
+      expect(service.accessToken()).toBe('test-token');
+      expect(service.isAuthenticated()).toBe(true);
+      expect(service.canAccessOrganizationFeatures()).toBe(true);
+    },
+  );
+
+  it.each([401, 403])(
+    'invalidates the session after authoritative context denial %s',
+    status => {
+      service.establishSession(
+        restaurant,
+        'test-token',
+        60,
+      );
+
+      accountContextApi.getAccountContext.mockReturnValue(
+        throwError(() => new HttpErrorResponse({
+          status,
+        })),
+      );
+
+      const result = vi.fn();
+
+      service.refreshAccountContext().subscribe(result);
+
+      expect(result).toHaveBeenCalledWith(false);
+      expect(service.session().status).toBe('error');
+      expect(service.account()).toBeNull();
+      expect(service.accessToken()).toBeNull();
+      expect(service.isAuthenticated()).toBe(false);
+    },
+  );
+
+  it('does not restore revoked permissions from an older refresh response', () => {
+    const older = new Subject<NavigationAccount>();
+    const newer = new Subject<NavigationAccount>();
+
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+    );
+
+    accountContextApi.getAccountContext
+      .mockReturnValueOnce(older.asObservable())
+      .mockReturnValueOnce(newer.asObservable());
+
+    const olderResult = vi.fn();
+    const newerResult = vi.fn();
+
+    service.refreshAccountContext().subscribe(olderResult);
+    service.refreshAccountContext().subscribe(newerResult);
+
+    newer.next(pending);
+    newer.complete();
+
+    older.next(restaurant);
+    older.complete();
+
+    expect(newerResult).toHaveBeenCalledWith(true);
+    expect(olderResult).toHaveBeenCalledWith(false);
+
+    expect(service.account()).toEqual(pending);
+    expect(service.canAccessOrganizationFeatures()).toBe(false);
+    expect(service.accessToken()).toBe('test-token');
+  });
+
+  it('does not remove restored permissions from an older refresh response', () => {
+    const older = new Subject<NavigationAccount>();
+    const newer = new Subject<NavigationAccount>();
+
+    service.establishSession(
+      pending,
+      'test-token',
+      60,
+    );
+
+    accountContextApi.getAccountContext
+      .mockReturnValueOnce(older.asObservable())
+      .mockReturnValueOnce(newer.asObservable());
+
+    service.refreshAccountContext().subscribe();
+    service.refreshAccountContext().subscribe();
+
+    newer.next(restaurant);
+    newer.complete();
+
+    older.next(pending);
+    older.complete();
+
+    expect(service.account()).toEqual(restaurant);
+    expect(service.canAccessOrganizationFeatures()).toBe(true);
+  });
+
+  it('ignores an older forbidden response after successful revalidation', () => {
+    const older = new Subject<NavigationAccount>();
+    const newer = new Subject<NavigationAccount>();
+
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+    );
+
+    accountContextApi.getAccountContext
+      .mockReturnValueOnce(older.asObservable())
+      .mockReturnValueOnce(newer.asObservable());
+
+    service.refreshAccountContext().subscribe();
+    service.refreshAccountContext().subscribe();
+
+    newer.next(restaurant);
+    newer.complete();
+
+    older.error(new HttpErrorResponse({
+      status: 403,
+    }));
+
+    expect(service.isAuthenticated()).toBe(true);
+    expect(service.accessToken()).toBe('test-token');
+    expect(service.account()).toEqual(restaurant);
+  });
+
+  it('ignores an older successful response while newer refresh is pending', () => {
+    const older = new Subject<NavigationAccount>();
+    const newer = new Subject<NavigationAccount>();
+
+    service.establishSession(
+      pending,
+      'test-token',
+      60,
+    );
+
+    accountContextApi.getAccountContext
+      .mockReturnValueOnce(older.asObservable())
+      .mockReturnValueOnce(newer.asObservable());
+
+    const olderResult = vi.fn();
+
+    service.refreshAccountContext().subscribe(olderResult);
+    service.refreshAccountContext().subscribe();
+
+    older.next(restaurant);
+    older.complete();
+
+    expect(olderResult).toHaveBeenCalledWith(false);
+    expect(service.canAccessOrganizationFeatures()).toBe(false);
+
+    newer.next(pending);
+    newer.complete();
+
+    expect(service.account()).toEqual(pending);
+    expect(service.canAccessOrganizationFeatures()).toBe(false);
+  });
+
+  it('ignores pending refresh after account context is explicitly updated', () => {
+    const response = new Subject<NavigationAccount>();
+
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+    );
+
+    accountContextApi.getAccountContext.mockReturnValue(
+      response.asObservable(),
+    );
+
+    service.refreshAccountContext().subscribe();
+
+    service.setAuthenticatedAccount(pending);
+
+    response.next(restaurant);
+    response.complete();
+
+    expect(service.account()).toEqual(pending);
+    expect(service.canAccessOrganizationFeatures()).toBe(false);
+  });
+
+  it('ignores a previous session refresh even if the token is reused', () => {
+    const response = new Subject<NavigationAccount>();
+
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+    );
+
+    accountContextApi.getAccountContext.mockReturnValue(
+      response.asObservable(),
+    );
+
+    service.refreshAccountContext().subscribe();
+
+    service.clear();
+
+    service.establishSession(
+      pending,
+      'test-token',
+      60,
+    );
+
+    response.next(restaurant);
+    response.complete();
+
+    expect(service.account()).toEqual(pending);
+    expect(service.canAccessOrganizationFeatures()).toBe(false);
+  });
+
+  it('does not extend token lifetime after temporary revalidation failure', () => {
+    service.establishSession(
+      restaurant,
+      'test-token',
+      60,
+    );
+
+    vi.advanceTimersByTime(30000);
+
+    accountContextApi.getAccountContext.mockReturnValue(
+      throwError(() => new HttpErrorResponse({
+        status: 503,
+      })),
+    );
+
+    service.refreshAccountContext().subscribe();
+
+    expect(service.isAuthenticated()).toBe(true);
+
+    vi.advanceTimersByTime(30000);
+
+    expect(service.accessToken()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
   });
 
   it('rejects a different user identity during refresh', () => {

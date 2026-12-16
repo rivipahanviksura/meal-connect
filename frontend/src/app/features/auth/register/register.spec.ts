@@ -1413,7 +1413,7 @@ describe('Register', () => {
     http.verify();
   });
 
-  it('blocks document uploads when account context refresh fails', () => {
+  it('blocks document uploads but preserves session after temporary context failure', () => {
     const {
       session,
       http,
@@ -1459,12 +1459,159 @@ describe('Register', () => {
       '/api/v1/organization-applications/42/submit'
     );
 
-    expect(session.session().status).toBe('error');
-    expect(session.accessToken()).toBeNull();
+    expect(session.session().status).toBe('authenticated');
+    expect(session.accessToken()).toBe('resume-token');
+    expect(session.isAuthenticated()).toBe(true);
 
     expect(
       resumedComponent.applicationSubmitted()
     ).toBe(false);
+
+    http.verify();
+  });
+
+  it('revalidates permissions before retrying an application after a temporary context failure', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    http.expectOne('/api/v1/auth/me').flush({}, {
+      status: 503,
+      statusText: 'Service Unavailable',
+    });
+
+    expect(session.isAuthenticated()).toBe(true);
+    expect(resumedComponent.applicationSubmitted()).toBe(false);
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    // Retry the existing draft without creating another one.
+    resumedComponent.submitApplication();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    // A second temporary failure still blocks mutations.
+    http.expectOne('/api/v1/auth/me').flush({}, {
+      status: 503,
+      statusText: 'Service Unavailable',
+    });
+
+    expect(session.isAuthenticated()).toBe(true);
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/submit'
+    );
+
+    // Retry again when account context becomes available.
+    resumedComponent.submitApplication();
+
+    http.expectNone({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    });
+
+    flushResumedAccountContext(http, 'draft');
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    }).flush(null, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/submit',
+    }).flush({
+      data: {
+        status: 'pending_verification',
+      },
+    });
+
+    flushResumedAccountContext(
+      http,
+      'pending_verification',
+    );
+
+    expect(resumedComponent.applicationSubmitted()).toBe(true);
+
+    expect(session.account()?.applicationStatus)
+      .toBe('pending_verification');
+
+    http.verify();
+  });
+
+  it('invalidates the session and blocks uploads after authoritative context denial', () => {
+    const {
+      session,
+      http,
+      resumedComponent,
+    } = prepareResumedApplication();
+
+    resumedComponent.submitApplication();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications',
+    }).flush({
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft',
+      },
+    }, {
+      status: 201,
+      statusText: 'Created',
+    });
+
+    http.expectOne('/api/v1/auth/me').flush({}, {
+      status: 403,
+      statusText: 'Forbidden',
+    });
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(resumedComponent.applicationSubmitted()).toBe(false);
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/documents'
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/42/submit'
+    );
 
     http.verify();
   });

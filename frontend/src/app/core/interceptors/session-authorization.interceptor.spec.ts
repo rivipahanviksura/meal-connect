@@ -244,6 +244,117 @@ describe('SessionAuthorizationInterceptor', () => {
     expect(session.isAuthenticated()).toBe(true);
   });
 
+  it.each([500, 502, 503, 504])(
+    'preserves the session when account revalidation temporarily fails with %s',
+    status => {
+      const error = vi.fn();
+
+      http.post('/api/v1/donations', {}, {
+        headers,
+      }).subscribe({ error });
+
+      controller.expectOne('/api/v1/donations')
+        .flush({}, {
+          status: 403,
+          statusText: 'Forbidden',
+        });
+
+      controller.expectOne('/api/v1/auth/me')
+        .flush({}, {
+          status,
+          statusText: 'Temporary server failure',
+        });
+
+      expect(session.isAuthenticated()).toBe(true);
+      expect(session.accessToken()).toBe('test-token');
+
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0].status).toBe(403);
+
+      controller.expectNone('/api/v1/donations');
+    },
+  );
+
+  it('preserves the session after a network failure during revalidation', () => {
+    const error = vi.fn();
+
+    http.post('/api/v1/donations', {}, {
+      headers,
+    }).subscribe({ error });
+
+    controller.expectOne('/api/v1/donations')
+      .flush({}, {
+        status: 403,
+        statusText: 'Forbidden',
+      });
+
+    controller.expectOne('/api/v1/auth/me')
+      .error(new ProgressEvent('network error'));
+
+    expect(session.isAuthenticated()).toBe(true);
+    expect(session.accessToken()).toBe('test-token');
+
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0].status).toBe(403);
+
+    controller.expectNone('/api/v1/donations');
+  });
+
+  it('prevents concurrent refresh responses from restoring revoked permissions', () => {
+    const firstError = vi.fn();
+    const secondError = vi.fn();
+
+    http.post('/api/v1/donations', {}, {
+      headers,
+    }).subscribe({ error: firstError });
+
+    http.post('/api/v1/donations/1/publish', {}, {
+      headers,
+    }).subscribe({ error: secondError });
+
+    controller.expectOne('/api/v1/donations')
+      .flush({}, {
+        status: 403,
+        statusText: 'Forbidden',
+      });
+
+    const olderRefresh = controller.expectOne('/api/v1/auth/me');
+
+    controller.expectOne('/api/v1/donations/1/publish')
+      .flush({}, {
+        status: 403,
+        statusText: 'Forbidden',
+      });
+
+    const newerRefresh = controller.expectOne('/api/v1/auth/me');
+
+    newerRefresh.flush({
+      data: {
+        ...backendContext,
+        verification_status: 'pending',
+        application_status: 'pending_verification',
+        can_access_organization_features: false,
+      },
+    });
+
+    olderRefresh.flush({
+      data: backendContext,
+    });
+
+    expect(session.isAuthenticated()).toBe(true);
+    expect(session.accessToken()).toBe('test-token');
+    expect(session.canAccessOrganizationFeatures()).toBe(false);
+
+    expect(firstError).toHaveBeenCalledTimes(1);
+    expect(secondError).toHaveBeenCalledTimes(1);
+
+    expect(firstError.mock.calls[0][0].status).toBe(403);
+    expect(secondError.mock.calls[0][0].status).toBe(403);
+
+    controller.expectNone('/api/v1/donations');
+    controller.expectNone('/api/v1/donations/1/publish');
+  });
+
   it('does not invalidate the session after unrelated server errors', () => {
     http.post('/api/v1/donations', {}, {
       headers,

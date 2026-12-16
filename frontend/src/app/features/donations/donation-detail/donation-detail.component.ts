@@ -79,8 +79,13 @@ export class DonationDetailComponent implements OnInit {
   readonly isOwner = computed(() => {
     const item = this.donation();
     const account = this.session.account();
-    return !!item && !!account && account.role === 'business_staff' &&
-      account.organizationId === item.organization_id && this.permissions.canManageDonations();
+    return !!item &&
+      !!account &&
+      !!this.initialToken &&
+      this.session.accessToken() === this.initialToken &&
+      account.role === 'business_staff' &&
+      account.organizationId === item.organization_id &&
+      this.permissions.canManageDonations();
   });
 
   constructor() {
@@ -111,6 +116,7 @@ export class DonationDetailComponent implements OnInit {
     return (
       donation !== null &&
       account !== null &&
+      this.isOwner() &&
       account.organizationId === donation.organization_id &&
       this.permissions.canEditDonation() &&
       this.availability().can_edit === true &&
@@ -328,6 +334,7 @@ export class DonationDetailComponent implements OnInit {
     donation: DonationOwnerListing,
   ): void {
     if (
+      !this.isOwner() ||
       donation.donation_id !== this.donationId()
     ) {
       return;
