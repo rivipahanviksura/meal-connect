@@ -1,0 +1,43 @@
+﻿<div class="list-controls">
+  <label class="status-filter">
+    <span>Filter by status</span>
+
+    <select
+      [disabled]="disabled()"
+      (change)="changeStatus($event)"
+    >
+      @for (filter of filters; track filter.value) {
+        <option
+          [value]="filter.value"
+          [selected]="filter.value === status()"
+        >
+          {{ filter.label }}
+        </option>
+      }
+    </select>
+  </label>
+
+  @if (totalPages() > 0) {
+    <nav class="pagination" aria-label="Donation pages">
+      <button
+        type="button"
+        [disabled]="disabled() || page() <= 1"
+        (click)="requestPage(page() - 1)"
+      >
+        Previous
+      </button>
+
+      <span role="status" aria-live="polite">
+        Page {{ page() }} of {{ totalPages() }}
+      </span>
+
+      <button
+        type="button"
+        [disabled]="disabled() || page() >= totalPages()"
+        (click)="requestPage(page() + 1)"
+      >
+        Next
+      </button>
+    </nav>
+  }
+</div>

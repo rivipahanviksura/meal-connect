@@ -1,4 +1,4 @@
-@if (canEdit() || canCancel()) {
+@if (canEdit() || canCancel() || canPublish()) {
   <section
     class="owner-actions"
     aria-label="Donation management actions"
@@ -6,6 +6,17 @@
     <h3>Manage Donation</h3>
 
     <div class="action-buttons">
+      @if (canPublish()) {
+        <button
+          type="button"
+          class="edit-button publish-button"
+          [disabled]="isSubmitting()"
+          (click)="requestPublish()"
+        >
+          Publish Donation
+        </button>
+      }
+
       @if (canEdit()) {
         <button
           type="button"

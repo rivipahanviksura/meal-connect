@@ -1,0 +1,42 @@
+﻿.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--mc-space-4);
+  margin-block: var(--mc-space-4);
+  min-width: 0;
+}
+
+.status-filter {
+  display: grid;
+  gap: var(--mc-space-2);
+  min-width: 0;
+}
+
+.status-filter select {
+  width: 100%;
+  min-height: var(--mc-control-min-height);
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mc-space-3);
+}
+
+.pagination button {
+  min-height: var(--mc-control-min-height);
+}
+
+@media (max-width: 479px) {
+  .list-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .pagination {
+    justify-content: space-between;
+  }
+}

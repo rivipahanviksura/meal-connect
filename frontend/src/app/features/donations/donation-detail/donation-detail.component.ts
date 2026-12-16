@@ -1,4 +1,5 @@
 import { FoodSafety } from '../../../shared/food-safety/food-safety';
+import { DonationApi } from '../services/donation-api';
 import {
   Component,
   ChangeDetectionStrategy,
@@ -55,6 +56,7 @@ import {
 export class DonationDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(DonationOwnerApiService);
+  private readonly publishApi = inject(DonationApi);
   private readonly session = inject(NavigationSessionService);
   private readonly permissions = inject(ActionPermissionsService);
   private readonly destroyRef = inject(DestroyRef);
@@ -66,6 +68,9 @@ export class DonationDetailComponent implements OnInit {
 
   readonly loading = signal(false);
   readonly saving = signal(false);
+  readonly publishing = signal(false);
+  readonly canReturnToMyDonations =
+    this.permissions.canManageDonations;
   readonly editing = signal(false);
 
   readonly errorMessage = signal('');
@@ -219,6 +224,92 @@ export class DonationDetailComponent implements OnInit {
 
           this.errorMessage.set(donationDetailError(error));
           if (error?.status === 401) this.session.clear();
+        },
+      });
+  }
+
+  publishDonation(donationId: number): void {
+    const donation = this.donation();
+    const token = this.session.accessToken();
+    const account = this.session.account();
+
+    if (
+      !donation ||
+      donation.donation_id !== donationId ||
+      donation.status !== 'draft' ||
+      !this.isOwner() ||
+      !this.permissions.canPublishDonation() ||
+      this.loading() ||
+      this.saving() ||
+      this.editing() ||
+      !token ||
+      token !== this.initialToken ||
+      !account ||
+      this.session.expireSessionIfNeeded() ||
+      !(Date.parse(donation.pickup_deadline) > Date.now())
+    ) {
+      return;
+    }
+
+    const organizationId = donation.organization_id;
+
+    const isCurrent = () =>
+      this.donationId() === donationId &&
+      this.session.accessToken() === token &&
+      this.session.account()?.userId === account.userId &&
+      this.session.account()?.organizationId === organizationId &&
+      this.permissions.canPublishDonation();
+
+    this.saving.set(true);
+    this.publishing.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+
+    this.publishApi.publish(donationId, token)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.saving.set(false);
+          this.publishing.set(false);
+        }),
+      )
+      .subscribe({
+        next: response => {
+          if (!isCurrent()) return;
+
+          const data = response?.data;
+
+          if (
+            data?.donation_id !== donationId ||
+            data?.organization_id !== organizationId ||
+            data?.status !== 'available'
+          ) {
+            this.errorMessage.set(
+              'Publication could not be confirmed. Refresh before retrying.',
+            );
+            this.detail.set(null);
+            return;
+          }
+
+          this.successMessage.set(
+            'Donation published successfully.',
+          );
+
+          this.loadDonation();
+        },
+
+        error: error => {
+          if (!isCurrent()) return;
+
+          if (error?.status === 401) {
+            this.session.clear();
+          }
+
+          this.errorMessage.set(
+            error?.status === 409
+              ? 'This donation cannot be published in its current state. Please refresh.'
+              : 'Unable to publish the donation. Please refresh and try again.',
+          );
         },
       });
   }

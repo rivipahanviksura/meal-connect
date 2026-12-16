@@ -1,0 +1,76 @@
+﻿<section class="restaurant-dashboard" aria-labelledby="dashboard-heading">
+  @let view = state();
+
+  <header class="dashboard-header">
+    <h1 id="dashboard-heading">Restaurant Dashboard</h1>
+
+    <div class="dashboard-actions">
+      @if (canCreate()) {
+        <a routerLink="/restaurant/donations/create">
+          Create Donation
+        </a>
+      }
+
+      @if (view.kind !== 'sign-in' && view.kind !== 'forbidden') {
+        <a routerLink="/restaurant/donations">
+          My Donations
+        </a>
+
+        <button
+          type="button"
+          [disabled]="view.kind === 'loading'"
+          (click)="load()"
+        >
+          Refresh
+        </button>
+      }
+    </div>
+  </header>
+
+  @switch (view.kind) {
+    @case ('loading') {
+      <p class="mc-feedback mc-feedback--loading" role="status">
+        Loading dashboard...
+      </p>
+    }
+
+    @case ('sign-in') {
+      <div class="mc-feedback mc-feedback--warning" role="alert">
+        <p>Please sign in again to access your dashboard.</p>
+        <a routerLink="/login">Sign in</a>
+      </div>
+    }
+
+    @case ('forbidden') {
+      <p class="mc-feedback mc-feedback--error" role="alert">
+        You are not authorized to access this dashboard.
+      </p>
+    }
+
+    @case ('error') {
+      <div class="mc-feedback mc-feedback--error" role="alert">
+        <p>Unable to load the dashboard. Please try again.</p>
+
+        <button type="button" (click)="load()">
+          Try again
+        </button>
+      </div>
+    }
+
+    @case ('loaded') {
+      <app-restaurant-summary-cards [metrics]="view.metrics" />
+
+      <section aria-labelledby="recent-heading">
+        <header class="dashboard-header">
+          <h2 id="recent-heading">Recent Donations</h2>
+
+          <a routerLink="/restaurant/donations">
+            View all donations
+          </a>
+        </header>
+
+        <app-donation-records [records]="view.records" />
+      </section>
+    }
+  }
+</section>
