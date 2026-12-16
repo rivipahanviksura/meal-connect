@@ -1126,7 +1126,11 @@
                           donation.status === 'expired' || donation.status === 'cancelled'
                         "
                       >
-                        {{ donation.status }}
+                        {{
+                          donation.status === 'expired'
+                            ? 'Unavailable (Expired)'
+                            : donation.status
+                        }}
                       </span>
                     </td>
                   </tr>
