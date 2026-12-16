@@ -1,0 +1,93 @@
+﻿.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--mc-space-4);
+  margin-block: var(--mc-space-4);
+  min-width: 0;
+}
+
+.status-filter {
+  display: grid;
+  gap: var(--mc-space-2);
+  min-width: 0;
+}
+
+.status-filter select {
+  width: 100%;
+  min-height: var(--mc-control-min-height);
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mc-space-3);
+}
+
+.pagination button {
+  min-height: var(--mc-control-min-height);
+}
+
+@media (max-width: 479px) {
+  .list-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .pagination {
+    justify-content: space-between;
+  }
+}
+
+/* Light green transparent status filter */
+
+.status-filter > span {
+  color: #166534;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.status-filter select {
+  min-width: 180px;
+  min-height: 44px;
+  padding: 10px 16px;
+  background-color: rgba(220, 252, 231, 0.45);
+  color: #14532d;
+  border: 1px solid #86efac;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease,
+  border-color 150ms ease;
+}
+
+.status-filter select:hover:not(:disabled) {
+  background-color: rgba(187, 247, 208, 0.65);
+  border-color: #4ade80;
+}
+
+.status-filter select:focus-visible {
+  outline: 3px solid rgba(22, 101, 52, 0.25);
+  outline-offset: 2px;
+}
+
+.status-filter select option {
+  background-color: #ffffff;
+  color: #14532d;
+}
+
+.status-filter select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Pagination styling consistent with the dashboard. */
+.pagination button { padding: .6rem .9rem; border: 1px solid #d3e3d7; border-radius: 8px; background: #fff; color: #17663b; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+.pagination button:hover:not(:disabled) { background: #effaf2; }
+.pagination button:disabled { color: #788b7e; opacity: .6; cursor: not-allowed; }
+.pagination button:focus-visible { outline: 3px solid #15803d; outline-offset: 2px; }
+.pagination span { color: #52695c; font-size: .875rem; }

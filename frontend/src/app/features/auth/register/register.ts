@@ -756,7 +756,7 @@ export class Register {
     ) {
       return;
     }
-    if (!this.canProceedWithApplication()) {
+    if (!this.canAttemptApplicationSubmission()) {
       this.applicationSubmitError.set(
         'Your current session does not allow this action. Please log in again.'
       );
@@ -799,7 +799,7 @@ export class Register {
         if (
           resume &&
           (
-            !this.canProceedWithApplication() ||
+            !this.canAttemptApplicationSubmission() ||
             this.navigationSession.accessToken() !== token
           )
         ) {
@@ -813,7 +813,7 @@ export class Register {
           : this.registrationApi
             .createApplication(application!, token)
             .pipe(
-              concatMap(({ data: draft }) => {
+              map(({ data: draft }) => {
                 if (
                   resume &&
                   (
@@ -839,34 +839,38 @@ export class Register {
                   draft.application_id
                 );
 
-                // Public registration does not use the navigation session.
-                if (!resume) {
-                  return of(draft.application_id);
-                }
-
-                // Synchronize the authenticated account with its new draft.
-                return this.navigationSession
-                  .refreshAccountContext()
-                  .pipe(
-                    map(refreshed => {
-                      if (
-                        !refreshed ||
-                        this.navigationSession.accessToken() !== token ||
-                        !this.canProceedWithApplication()
-                      ) {
-                        throw new Error(
-                          'Unable to confirm application permissions.'
-                        );
-                      }
-
-                      return draft.application_id;
-                    })
-                  );
+                return draft.application_id;
               })
             );
 
 
         return applicationId$.pipe(
+          concatMap(applicationId => {
+            // Both new drafts and resumed drafts require
+            // fresh permissions before document uploads.
+            if (!resume) {
+              return of(applicationId);
+            }
+
+            return this.navigationSession
+              .refreshAccountContext()
+              .pipe(
+                map(refreshed => {
+                  if (
+                    !refreshed ||
+                    this.navigationSession.accessToken() !== token ||
+                    !this.canProceedWithApplication()
+                  ) {
+                    throw new Error(
+                      'Unable to confirm application permissions.'
+                    );
+                  }
+
+                  return applicationId;
+                }),
+              );
+          }),
+
           concatMap((applicationId) => {
             const remainingDocuments = this.documentsPendingUpload();
 
@@ -1007,6 +1011,26 @@ export class Register {
   }
   private readonly applicationResume = inject(ApplicationResume);
   readonly resumedApplication = this.applicationResume.context();
+
+  private canAttemptApplicationSubmission(): boolean {
+    if (this.canProceedWithApplication()) {
+      return true;
+    }
+
+    const resume = this.resumedApplication;
+
+    // A newly created draft may exist locally while the
+    // previous account context refresh has failed temporarily.
+    // Allow revalidation only, not document upload or submission.
+    return (
+      resume !== null &&
+      resume.draft === null &&
+      this.draftApplicationId() !== null &&
+      this.navigationSession.isAuthenticated() &&
+      this.navigationSession.accessToken() === resume.accessToken &&
+      this.permissions.canStartNewApplication()
+    );
+  }
 
   private canProceedWithApplication(): boolean {
     const resume = this.resumedApplication;

@@ -876,6 +876,133 @@ def test_donation_filters(
     assert result.pagination.total_items == len(expected_ids)
 
 
+
+@pytest.fixture(autouse=True)
+def freeze_admin_expiry_clock(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.admin_overview_service.utc_now",
+        lambda: NOW,
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        DonationStatus.available,
+        DonationStatus.partially_allocated,
+    ],
+)
+@pytest.mark.parametrize(
+    "deadline_offset,expected_expired",
+    [
+        (60, False),
+        (0, True),
+        (-60, True),
+    ],
+)
+def test_admin_donation_expiry_boundary(
+    populated_db,
+    status,
+    deadline_offset,
+    expected_expired,
+):
+    donation = populated_db.get(Donation, 100)
+
+    donation.status = status
+    donation.prepared_at = NOW - timedelta(hours=2)
+    donation.available_from = NOW - timedelta(hours=1)
+    donation.pickup_deadline = NOW + timedelta(
+        seconds=deadline_offset
+    )
+
+    populated_db.flush()
+
+    expected_status = (
+        DonationStatus.expired
+        if expected_expired
+        else status
+    )
+
+    result = list_admin_donations(
+        populated_db,
+        AdminDonationQuery(),
+    )
+
+    record = next(
+        item for item in result.data
+        if item.donation_id == 100
+    )
+
+    assert record.status == expected_status
+
+    expired = list_admin_donations(
+        populated_db,
+        AdminDonationQuery(
+            status=DonationStatus.expired
+        ),
+    )
+
+    assert (
+        100 in [item.donation_id for item in expired.data]
+    ) == expected_expired
+
+    active = list_admin_donations(
+        populated_db,
+        AdminDonationQuery(status=status),
+    )
+
+    assert (
+        100 in [item.donation_id for item in active.data]
+    ) == (not expected_expired)
+
+    statistics = get_donation_statistics(populated_db)
+
+    assert statistics.expired == int(expected_expired)
+    assert statistics.total == 4
+
+    # Effective expiry must not mutate persisted status.
+    populated_db.refresh(donation)
+    assert donation.status == status
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        DonationStatus.draft,
+        DonationStatus.cancelled,
+        DonationStatus.collected,
+        DonationStatus.fully_allocated,
+    ],
+)
+def test_admin_expiry_preserves_other_statuses(
+    populated_db,
+    status,
+):
+    donation = populated_db.get(Donation, 100)
+
+    donation.status = status
+    donation.prepared_at = NOW - timedelta(hours=3)
+    donation.available_from = NOW - timedelta(hours=2)
+    donation.pickup_deadline = NOW - timedelta(hours=1)
+
+    populated_db.flush()
+
+    result = list_admin_donations(
+        populated_db,
+        AdminDonationQuery(),
+    )
+
+    record = next(
+        item for item in result.data
+        if item.donation_id == 100
+    )
+
+    assert record.status == status
+
+    statistics = get_donation_statistics(populated_db)
+    assert statistics.expired == 0
+
+
 def test_remaining_quantity_calculation(populated_db):
     result = list_admin_donations(
         populated_db,

@@ -8,7 +8,10 @@ import { RegistrationApi } from '../services/registration-api';
 import { ApplicationResume, type SavedDraft } from '../services/application-resume';
 import { Router } from '@angular/router';
 import { AccountContextApiService } from '../../../core/services/account-context-api';
-import { NavigationSessionService } from '../../../core/services/navigation-session';
+import {
+  calculateSessionExpiresAt,
+  NavigationSessionService,
+} from '../../../core/services/navigation-session';
 import { ActionPermissionsService } from '../../../core/services/action-permissions';
 
 @Component({
@@ -82,6 +85,8 @@ export class Login {
     this.isSubmitting.set(true);
     this.navigationSession.setLoading();
 
+    const loginStartedAt = Date.now();
+
     this.registrationApi
       .login({
         email: email.trim().toLowerCase(),
@@ -90,6 +95,18 @@ export class Login {
       .pipe(
         switchMap(({ data }) => {
           this.form.controls.password.reset();
+
+          const expiresAt = calculateSessionExpiresAt(
+            data.access_token,
+            data.expires_in,
+            loginStartedAt,
+          );
+
+          if (expiresAt === null || expiresAt <= Date.now()) {
+            throw new Error(
+              'Access token has expired or has an invalid lifetime.'
+            );
+          }
 
           return this.accountContextApi.getAccountContext(data.access_token).pipe(
             map((account) => {
@@ -106,7 +123,12 @@ export class Login {
           );
         }),
         switchMap(({ data, account }) => {
-          this.navigationSession.establishSession(account, data.access_token, data.expires_in);
+          this.navigationSession.establishSession(
+            account,
+            data.access_token,
+            data.expires_in,
+            loginStartedAt,
+          );
 
           if (!this.navigationSession.isAuthenticated()) {
             throw new Error('Unable to establish a valid session.');

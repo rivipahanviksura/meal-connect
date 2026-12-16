@@ -340,6 +340,8 @@
         </div>
       </section>
 
+      <app-food-safety context="creation"></app-food-safety>
+
       <!-- Availability and pickup -->
       <section
         class="form-section"
@@ -502,7 +504,7 @@
       @if (!donation()) {
         <button
           type="submit"
-          [disabled]="saving() || publishing()"
+          [disabled]="!canCreateDonation() || saving() || publishing()"
           [attr.aria-busy]="saving()"
         >
           {{ saving() ? 'Saving draft…' : 'Save as draft' }}

@@ -312,3 +312,128 @@ tbody tr:last-child td {
     padding: 0.55rem;
   }
 }
+
+/* Dashboard visual refinements */
+.admin-dashboard {
+  --green: #17663b;
+  --muted: #607268;
+  --line: #e0ebe3;
+  gap: 1.35rem;
+  color: #203a2d;
+}
+.header { gap: 1.35rem; }
+.page-heading h1 { color: #173d2b; letter-spacing: -0.025em; }
+.page-heading .muted { margin-top: .4rem; line-height: 1.5; }
+.eyebrow { color: #197346; letter-spacing: .09em; }
+nav { gap: .3rem; }
+nav button { padding: .75rem 1rem; }
+nav button:hover:not(:disabled):not([aria-selected='true']) { background: #f4f8f5; }
+nav button[aria-selected='true'] { background: #ecf8ef; color: #145b34; }
+.overview-grid { gap: 1rem; }
+.overview-card {
+  align-content: start;
+  gap: .5rem;
+  padding: 1.2rem;
+  border-color: #dfebe3;
+  border-top: 3px solid #62b77e;
+  background: linear-gradient(145deg, #ffffff, #f8fcf9);
+  box-shadow: 0 4px 14px rgba(22, 80, 45, .04);
+}
+.overview-card h3 { color: #52695c; font-weight: 700; }
+.overview-card strong { font-size: 2.15rem; letter-spacing: -.035em; }
+.overview-card span { line-height: 1.45; }
+.records-section { padding: clamp(1rem, 2vw, 1.35rem); border-color: #e1ebe4; box-shadow: 0 3px 12px rgba(22, 80, 45, .035); }
+:is(.overview-header, .records-header) h2 { color: #173d2b; }
+.table-container { border-color: #e1ebe4; }
+th { background: #f3f8f4; color: #4c6355; letter-spacing: .015em; }
+tbody tr:hover { background: #f7fbf8; }
+:is(.primary-action, .approve-document):hover:not(:disabled) { background: #104e2c; border-color: #104e2c; }
+button:not(.primary-action):not(.approve-document):not(.reject-document):not(:disabled):not([role='tab']):hover { border-color: #93bda1; }
+:is(input, select, textarea):focus-visible { outline-color: #197346; }
+@media (max-width: 600px) {
+  .admin-dashboard { gap: 1rem; padding: .5rem; }
+  nav button { padding: .65rem .75rem; }
+  .overview-card { padding: 1rem; }
+}
+
+
+/* MEAL-145 History Table */
+
+.history-table {
+  min-width: 740px;
+  table-layout: fixed;
+  font-size: 0.82rem;
+}
+
+.history-table th {
+  padding: 0.85rem 0.7rem;
+  white-space: normal;
+}
+
+.history-table td {
+  padding: 0.8rem 0.7rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.history-table th:nth-child(1) { width: 18%; }
+.history-table th:nth-child(2) { width: 27%; }
+.history-table th:nth-child(3) { width: 16%; }
+.history-table th:nth-child(4) { width: 23%; }
+.history-table th:nth-child(5) { width: 16%; }
+
+.history-table tbody tr:nth-child(even) {
+  background: #f8fbf9;
+}
+
+.history-table tbody tr:hover {
+  background: #eef8f1;
+}
+
+.history-record-name,
+.history-admin-name,
+.history-date {
+  display: block;
+  font-weight: 600;
+}
+
+.history-secondary {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.history-transition {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.history-status {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.history-negative {
+  color: #991b1b;
+  background: #fee2e2;
+}
+
+.history-arrow {
+  color: var(--muted);
+}
+
+.history-reason {
+  color: #52695c;
+}
+
+.history-reason summary {
+  cursor: pointer;
+}
+
+.history-reason details p {
+  margin-top: 0.5rem;
+  white-space: pre-wrap;
+}

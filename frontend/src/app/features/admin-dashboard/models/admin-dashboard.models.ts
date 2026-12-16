@@ -1,7 +1,7 @@
 export type AdminOrgType = 'restaurant' | 'bakery' | 'ngo';
 export type AdminVerificationStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 export type AdminDecisionType = 'approved' | 'rejected' | 'request_corrections';
-export type AdminTabKey = 'organizations' | 'accounts' | 'donations' | 'requests';
+export type AdminTabKey = 'organizations' | 'accounts' | 'donations' | 'requests' | 'history';
 
 export interface AdminApplicationQueueItem {
   application_id: number;
@@ -307,4 +307,26 @@ export interface AdminDecisionData {
   reviewed_by_user_id: number;
   reviewed_at: string;
   reason: string | null;
+}
+
+
+export type AdminHistoryEntity =
+  | 'user_account'
+  | 'organization'
+  | 'organization_document';
+
+export interface AdminHistoryRecord {
+  status_history_id: number;
+  entity_type: AdminHistoryEntity;
+  entity_id: number;
+  old_status: string | null;
+  new_status: string;
+  changed_by_user_id: number;
+  changed_by_name: string;
+  change_reason: string | null;
+  changed_at: string;
+}
+
+export interface AdminHistoryQuery extends AdminPaginationQuery {
+  entity_type?: AdminHistoryEntity;
 }

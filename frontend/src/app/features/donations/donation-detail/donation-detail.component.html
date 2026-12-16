@@ -1,5 +1,18 @@
 <main class="donation-detail-page">
   <h1>Donation Details</h1>
+  @if (canReturnToMyDonations()) {
+    <a routerLink="/restaurant/donations" class="back-link">
+      Back to My Donations
+    </a>
+  } @else {
+    <a routerLink="/" class="back-link">Back to Home</a>
+  }
+
+  @if (publishing()) {
+    <p class="loading-message" role="status">
+      Publishing donation...
+    </p>
+  }
 
   @if (loading()) {
     <p class="loading-message" role="status">
@@ -28,7 +41,7 @@
           class="status-badge"
           [attr.data-status]="item.status"
         >
-          {{ item.status }}
+          {{ item.status.replaceAll('_', ' ') }}
         </span>
       </header>
 
@@ -43,18 +56,70 @@
           <dd>{{ item.organization_id }}</dd>
         </div>
 
-        <div class="detail-item">
-          <dt>Allocated Quantity</dt>
-          <dd>{{ item.allocated_quantity }}</dd>
-        </div>
+        @if (detail()?.organization; as donor) {
+          <div class="detail-item">
+            <dt>Donor Organization</dt>
+            <dd>{{ donor.name }}</dd>
+          </div>
+
+          <div class="detail-item">
+            <dt>Organization Type</dt>
+            <dd>{{ donor.type === 'restaurant' ? 'Restaurant' : 'Bakery' }}</dd>
+          </div>
+        } @else {
+          <div class="detail-item">
+            <dt>Donor Organization</dt>
+            <dd>Not provided</dd>
+          </div>
+        }
 
         <div class="detail-item">
-          <dt>Pickup Deadline</dt>
-          <dd>
-            {{ item.pickup_deadline | date:'medium':'+0530' }}
-          </dd>
+          <dt>Food Category</dt>
+          <dd>{{ item.category?.replaceAll('_', ' ') }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Description</dt>
+          <dd>{{ item.description || 'Not provided' }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Total Quantity</dt>
+          <dd>{{ item.total_quantity }} {{ item.quantity_unit }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Allocated Quantity</dt>
+          <dd>{{ item.allocated_quantity }} {{ item.quantity_unit }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Remaining Quantity</dt>
+          <dd>{{ item.remaining_quantity }} {{ item.quantity_unit }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Prepared At (Sri Lanka time)</dt>
+          <dd>{{ (item.prepared_at | date:'medium':'+0530') || 'Not provided' }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Available From (Sri Lanka time)</dt>
+          <dd>{{ item.available_from | date:'medium':'+0530' }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Pickup Deadline (Sri Lanka time)</dt>
+          <dd>{{ item.pickup_deadline | date:'medium':'+0530' }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Pickup Address</dt>
+          <dd>{{ item.pickup_address }}</dd>
+        </div>
+        <div class="detail-item">
+          <dt>Pickup City</dt>
+          <dd>{{ item.pickup_city }}</dd>
         </div>
       </dl>
+
+      <app-food-safety
+        context="detail"
+        [storageInstructions]="item.storage_instructions"
+        [allergenInfo]="item.allergen_info"
+      ></app-food-safety>
 
       @if (editing() && canEdit()) {
         <section class="edit-section">
@@ -108,11 +173,12 @@
         </section>
       }
 
-      @if (!editing() && !saving() && !loading()) {
+      @if (isOwner() && !editing() && !saving() && !loading()) {
         <app-donation-owner-actions
           [donation]="item"
           [availability]="availability()"
           (editRequested)="startEditing($event)"
+          (publishRequested)="publishDonation($event)"
           (donationCancelled)="onDonationCancelled($event)"
           (refreshRequested)="loadDonation()"
         />

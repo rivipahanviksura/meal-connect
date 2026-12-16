@@ -54,6 +54,8 @@ describe('CreateDonation', () => {
         role: 'business_staff',
         isActive: true,
         organizationId,
+        organizationType: 'restaurant',
+        canAccessOrganizationFeatures: true,
         membershipStatus: 'active',
         membershipActive: true,
         verificationStatus: 'approved',
@@ -123,6 +125,130 @@ describe('CreateDonation', () => {
     fixture.destroy();
     session.clear();
     vi.useRealTimers();
+  });
+
+  it.each(['restaurant', 'bakery'] as const)(
+    'allows verified %s to create donations',
+    (organizationType) => {
+      session.setAuthenticatedAccount({
+        ...session.account()!,
+        organizationType,
+      });
+
+      fixture.detectChanges();
+      setValidForm();
+
+      api.createDraft.mockReturnValue(
+        of({ data: draftDonation }),
+      );
+
+      expect(component.canCreateDonation()).toBe(true);
+
+      component.saveDraft();
+
+      expect(api.createDraft).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['restaurant', 'bakery'] as const)(
+    'denies unverified %s donation creation',
+    (organizationType) => {
+      setValidForm();
+
+      session.setAuthenticatedAccount({
+        ...session.account()!,
+        organizationType,
+        verificationStatus: 'pending',
+        applicationStatus: 'pending_verification',
+        canAccessOrganizationFeatures: false,
+      });
+
+      expect(component.canCreateDonation()).toBe(false);
+
+      component.saveDraft();
+
+      expect(api.createDraft).not.toHaveBeenCalled();
+
+      fixture.detectChanges();
+
+      const button = fixture.nativeElement.querySelector(
+        'button[type="submit"]',
+      ) as HTMLButtonElement | null;
+
+      expect(button).not.toBeNull();
+      expect(button?.disabled).toBe(true);
+    },
+  );
+
+  it('denies NGO donation creation', () => {
+    setValidForm();
+
+    session.setAuthenticatedAccount({
+      ...session.account()!,
+      role: 'ngo_staff',
+      organizationType: 'ngo',
+    });
+
+    component.saveDraft();
+
+    expect(component.canCreateDonation()).toBe(false);
+    expect(api.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('denies admin donation creation', () => {
+    setValidForm();
+
+    session.setAuthenticatedAccount({
+      userId: 1,
+      role: 'admin',
+      isActive: true,
+      accountStatus: 'active',
+    });
+
+    component.saveDraft();
+
+    expect(component.canCreateDonation()).toBe(false);
+    expect(api.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('blocks publication after permission revocation', () => {
+    component.donation.set(draftDonation);
+
+    expect(component.canPublish()).toBe(true);
+
+    session.setAuthenticatedAccount({
+      ...session.account()!,
+      verificationStatus: 'rejected',
+      applicationStatus: 'rejected',
+      canAccessOrganizationFeatures: false,
+    });
+
+    expect(component.canPublish()).toBe(false);
+
+    component.publish();
+
+    expect(api.publish).not.toHaveBeenCalled();
+  });
+
+  it('reacts to account context changes', () => {
+    const original = session.account()!;
+
+    expect(component.canCreateDonation()).toBe(true);
+
+    session.setAuthenticatedAccount({
+      ...original,
+      membershipActive: false,
+    });
+
+    expect(component.canCreateDonation()).toBe(false);
+
+    session.setAuthenticatedAccount(original);
+
+    expect(component.canCreateDonation()).toBe(true);
+
+    session.clear();
+
+    expect(component.canCreateDonation()).toBe(false);
   });
 
   it('should create the component', () => {
@@ -853,6 +979,103 @@ describe('CreateDonation', () => {
         '.published-notice',
       ).textContent,
     ).toContain('available to NGOs now');
+  });
+
+  it('automatically updates the message when the pickup deadline is reached', () => {
+    const expiringDonation: Donation = {
+      ...publishedDonation,
+      available_from: new Date(
+        Date.now() - 1000,
+      ).toISOString(),
+      pickup_deadline: new Date(
+        Date.now() + 5000,
+      ).toISOString(),
+    };
+
+    component.donation.set(draftDonation);
+
+    api.publish.mockReturnValue(
+      of({ data: expiringDonation }),
+    );
+
+    component.publish();
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('available to NGOs now');
+
+    vi.advanceTimersByTime(4000);
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('available to NGOs now');
+
+    vi.advanceTimersByTime(1000);
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('has expired');
+
+    const notice = fixture.nativeElement.querySelector(
+      '.published-notice',
+    );
+
+    expect(notice.textContent).toContain('has expired');
+
+    expect(notice.textContent).not.toContain(
+      'available to NGOs now',
+    );
+  });
+
+  it('shows an expired message when the pickup deadline has already passed', () => {
+    component.donation.set({
+      ...publishedDonation,
+      available_from: new Date(
+        Date.now() - 10000,
+      ).toISOString(),
+      pickup_deadline: new Date(
+        Date.now() - 1000,
+      ).toISOString(),
+    });
+
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('has expired');
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).not.toContain('available to NGOs now');
+  });
+
+  it('keeps the expired message after the pickup deadline', () => {
+    component.donation.set({
+      ...publishedDonation,
+      available_from: new Date(
+        Date.now() - 1000,
+      ).toISOString(),
+      pickup_deadline: new Date(
+        Date.now() + 2000,
+      ).toISOString(),
+    });
+
+    vi.advanceTimersByTime(2000);
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('has expired');
+
+    vi.advanceTimersByTime(10000);
+    fixture.detectChanges();
+
+    expect(
+      component.publishedAvailabilityMessage(),
+    ).toContain('has expired');
   });
 
   it('shows immediate availability when the start time has passed', () => {

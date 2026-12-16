@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from app.db.models.donation import DonationStatus
+from app.db.models.organization import OrganizationType
 
 
 class DonationCreate(BaseModel):
@@ -306,8 +307,17 @@ class DonationOwnerActions(BaseModel):
     can_cancel: bool = False
 
 
+class DonationOrganizationSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    organization_id: int
+    name: str
+    type: OrganizationType
+
+
 class DonationDetailResponse(BaseModel):
     data: DonationDetailData
+    organization: DonationOrganizationSummary
     owner_actions: DonationOwnerActions = Field(
         default_factory=DonationOwnerActions
     )
