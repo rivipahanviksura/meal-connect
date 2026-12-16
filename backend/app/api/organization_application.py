@@ -33,6 +33,7 @@ from app.services.application_submission import (
     current_documents,
     save_application_document,
     submit_application,
+    update_application_draft,
 )
 from app.services.organization_application import (
     ApplicantNotAllowedError,
@@ -138,6 +139,13 @@ def application_write_error(exc: Exception):
             str(exc),
         )
 
+    if isinstance(exc, RegistrationNumberAlreadyExistsError):
+        return error_response(
+            409,
+            "ALREADY_EXISTS",
+            "This registration number is already in use.",
+        )
+
     if isinstance(exc, ApplicationEvidenceError):
         return error_response(
             422,
@@ -157,6 +165,7 @@ APPLICATION_WRITE_ERRORS = (
     ApplicationNotFoundError,
     ApplicationStateError,
     ApplicationEvidenceError,
+    RegistrationNumberAlreadyExistsError,
     SQLAlchemyError,
 )
 
@@ -256,6 +265,23 @@ def create_organization_application_router(
                 total_pages=total,
             ),
         )
+
+    @router.put(
+        "/{application_id}",
+        response_model=ApplicationDraftResponse,
+    )
+    def update_draft(
+        application_id: ApplicationId,
+        payload: ApplicationRequest,
+        applicant: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        try:
+            draft = update_application_draft(db, applicant.user_id, application_id, payload)
+        except APPLICATION_WRITE_ERRORS as exc:
+            return application_write_error(exc)
+
+        return ApplicationDraftResponse(data=draft)
 
     @router.post(
         "/{application_id}/documents",
