@@ -62,7 +62,7 @@
   font-weight: 600;
   cursor: pointer;
   transition: background-color 150ms ease,
-              border-color 150ms ease;
+  border-color 150ms ease;
 }
 
 .status-filter select:hover:not(:disabled) {
@@ -84,3 +84,10 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Pagination styling consistent with the dashboard. */
+.pagination button { padding: .6rem .9rem; border: 1px solid #d3e3d7; border-radius: 8px; background: #fff; color: #17663b; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+.pagination button:hover:not(:disabled) { background: #effaf2; }
+.pagination button:disabled { color: #788b7e; opacity: .6; cursor: not-allowed; }
+.pagination button:focus-visible { outline: 3px solid #15803d; outline-offset: 2px; }
+.pagination span { color: #52695c; font-size: .875rem; }

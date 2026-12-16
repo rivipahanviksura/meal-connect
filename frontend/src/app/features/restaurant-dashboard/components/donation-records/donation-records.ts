@@ -34,6 +34,7 @@ export type DonationRecord = Pick<
   standalone: true,
   imports: [DatePipe, TitleCasePipe, RouterLink],
   templateUrl: './donation-records.html',
+  styleUrl: './donation-records.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DonationRecords {
