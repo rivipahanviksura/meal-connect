@@ -150,6 +150,7 @@ describe('Protected Route Integration – MEAL-82', () => {
     ['/admin/dashboard?tab=accounts', 'accounts'],
     ['/admin/dashboard?tab=donations', 'donations'],
     ['/admin/dashboard?tab=requests', 'requests'],
+    ['/admin/dashboard?tab=history', 'history'],
     ['/admin/dashboard?tab=invalid', 'organizations'],
   ])('allows Admin access to %s and selects %s', async (path, tab) => {
     session.establishSession(admin, 'admin-token', 60);
@@ -161,7 +162,7 @@ describe('Protected Route Integration – MEAL-82', () => {
     ).toBe(tab);
   });
 
-  it.each(['/admin/applications', '/admin/documents', '/admin/verifications', '/admin/history'])(
+  it.each(['/admin/applications', '/admin/documents', '/admin/verifications'])(
     'redirects legacy Admin route %s to Organizations',
     async (path) => {
       session.establishSession(admin, 'admin-token', 60);
@@ -173,6 +174,23 @@ describe('Protected Route Integration – MEAL-82', () => {
       ).toBe('organizations');
     },
   );
+
+
+  it('redirects the Admin history route to the History tab', async () => {
+
+    session.establishSession(admin, 'admin-token', 60);
+
+    await navigate(
+      '/admin/history',
+      '/admin/dashboard?tab=history',
+    );
+
+    expect(
+      harness.routeNativeElement
+        ?.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent?.trim(),
+    ).toBe('history');
+  });
 
   it('synchronizes dashboard tab clicks and subsequent URL changes', async () => {
     session.establishSession(admin, 'admin-token', 60);

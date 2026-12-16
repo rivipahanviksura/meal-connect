@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models.user import User, AccountStatus
+from app.db.models.user import User, AccountStatus, UserRole
+from app.db.models.status_history import StatusHistory
 from app.db.models.organization import (
     Organization,
     VerificationStatus,
@@ -16,6 +17,9 @@ from app.db.models.donation_request import (
 )
 
 from app.schemas.admin_overview import (
+    AdminHistoryQuery,
+    AdminHistoryRecord,
+    AdminHistoryListResponse,
     AdminUserStatistics,
     AdminOrganizationStatistics,
     AdminDonationStatistics,
@@ -629,5 +633,77 @@ def list_admin_requests(
             page=filters.page,
             page_size=filters.page_size,
             total_items=total_items,
+        ),
+    )
+
+
+def list_admin_history(
+    db: Session,
+    filters: AdminHistoryQuery,
+) -> AdminHistoryListResponse:
+
+    conditions = [
+        StatusHistory.entity_type.in_(
+            (
+                "user_account",
+                "organization",
+                "organization_document",
+            )
+        ),
+        User.role == UserRole.admin,
+    ]
+
+    if filters.entity_type is not None:
+        conditions.append(
+            StatusHistory.entity_type == filters.entity_type
+        )
+
+    total = db.scalar(
+        select(func.count(StatusHistory.status_history_id))
+        .join(
+            User,
+            User.user_id == StatusHistory.changed_by_user_id,
+        )
+        .where(*conditions)
+    ) or 0
+
+    rows = db.execute(
+        select(
+            StatusHistory,
+            User.first_name,
+            User.last_name,
+        )
+        .join(
+            User,
+            User.user_id == StatusHistory.changed_by_user_id,
+        )
+        .where(*conditions)
+        .order_by(
+            StatusHistory.changed_at.desc(),
+            StatusHistory.status_history_id.desc(),
+        )
+        .offset((filters.page - 1) * filters.page_size)
+        .limit(filters.page_size)
+    ).all()
+
+    return AdminHistoryListResponse(
+        data=[
+            AdminHistoryRecord(
+                status_history_id=history.status_history_id,
+                entity_type=history.entity_type,
+                entity_id=history.entity_id,
+                old_status=history.old_status,
+                new_status=history.new_status,
+                changed_by_user_id=history.changed_by_user_id,
+                changed_by_name=f"{first_name} {last_name}".strip(),
+                change_reason=history.change_reason,
+                changed_at=history.changed_at,
+            )
+            for history, first_name, last_name in rows
+        ],
+        pagination=build_pagination(
+            page=filters.page,
+            page_size=filters.page_size,
+            total_items=total,
         ),
     )
