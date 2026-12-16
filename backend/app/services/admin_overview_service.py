@@ -1,8 +1,10 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.orm import Session
+
+from app.core.timezone import utc_now
 
 from app.db.models.user import User, AccountStatus, UserRole
 from app.db.models.status_history import StatusHistory
@@ -106,33 +108,53 @@ def get_organization_statistics(
 # Donation Statistics
 # ==========================================================
 
+def effective_donation_status(now: datetime):
+    """Resolve elapsed active donations without mutating records."""
+
+    return case(
+        (
+            Donation.status.in_(
+                (
+                    DonationStatus.available,
+                    DonationStatus.partially_allocated,
+                )
+            )
+            & (Donation.pickup_deadline <= now),
+            DonationStatus.expired.value,
+        ),
+        else_=cast(Donation.status, String),
+    )
+
+
 def get_donation_statistics(
     db: Session,
 ) -> AdminDonationStatistics:
 
+    status = effective_donation_status(
+        utc_now()
+    ).label("effective_status")
+
     statement = (
         select(
-            Donation.status,
+            status,
             func.count(Donation.donation_id),
         )
-        .group_by(Donation.status)
+        .group_by("effective_status")
     )
 
     counts = dict(db.execute(statement).all())
 
     return AdminDonationStatistics(
         total=sum(counts.values()),
-        draft=counts.get(DonationStatus.draft, 0),
-        available=counts.get(DonationStatus.available, 0),
+        draft=counts.get("draft", 0),
+        available=counts.get("available", 0),
         partially_allocated=counts.get(
-            DonationStatus.partially_allocated, 0
+            "partially_allocated", 0
         ),
-        fully_allocated=counts.get(
-            DonationStatus.fully_allocated, 0
-        ),
-        collected=counts.get(DonationStatus.collected, 0),
-        expired=counts.get(DonationStatus.expired, 0),
-        cancelled=counts.get(DonationStatus.cancelled, 0),
+        fully_allocated=counts.get("fully_allocated", 0),
+        collected=counts.get("collected", 0),
+        expired=counts.get("expired", 0),
+        cancelled=counts.get("cancelled", 0),
     )
 
 
@@ -398,6 +420,7 @@ def list_admin_donations(
     filters: AdminDonationQuery,
 ) -> AdminDonationListResponse:
 
+    status = effective_donation_status(utc_now())
     conditions = []
 
     if filters.search is not None:
@@ -416,7 +439,7 @@ def list_admin_donations(
 
     if filters.status is not None:
         conditions.append(
-            Donation.status == filters.status
+            status == filters.status.value
         )
 
     if filters.organization_id is not None:
@@ -458,6 +481,7 @@ def list_admin_donations(
         select(
             Donation,
             Organization.name.label("organization_name"),
+            status.label("effective_status"),
         )
         .join(
             Organization,
@@ -496,12 +520,12 @@ def list_admin_donations(
             available_from=donation.available_from,
             pickup_deadline=donation.pickup_deadline,
 
-            status=donation.status,
+            status=DonationStatus(effective_status),
 
             created_at=donation.created_at,
             updated_at=donation.updated_at,
         )
-        for donation, organization_name in rows
+        for donation, organization_name, effective_status in rows
     ]
 
     return AdminDonationListResponse(

@@ -954,6 +954,64 @@ describe('AdminDashboardComponent', () => {
     expect(component.donationsLoading()).toBe(false);
   });
 
+
+  it('displays expired donations as unavailable', () => {
+    fixture.detectChanges();
+
+    flushOverview();
+    flushUsers();
+    flushOrganizations();
+    flushRequests();
+
+    httpMock
+      .expectOne((req) => req.url === '/api/v1/admin/donations')
+      .flush({
+        data: [
+          { ...donationRecord, status: 'expired' },
+          {
+            ...donationRecord,
+            donation_id: 11,
+            status: 'available',
+          },
+        ],
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_items: 2,
+          total_pages: 1,
+        },
+      });
+
+    httpMock
+      .expectOne(
+        (req) => req.url === '/api/v1/admin/organization-applications'
+      )
+      .flush(createQueueResponse());
+
+    component.activeTab.set('donations');
+    fixture.detectChanges();
+
+    const badges = fixture.nativeElement.querySelectorAll(
+      '.records-section .record-status'
+    );
+
+    expect(badges.length).toBe(2);
+
+    expect(badges[0].textContent.trim()).toBe(
+      'Unavailable (Expired)'
+    );
+
+    expect(
+      badges[0].classList.contains('status-disabled')
+    ).toBe(true);
+
+    expect(badges[1].textContent.trim()).toBe('available');
+
+    expect(
+      badges[1].classList.contains('status-active')
+    ).toBe(true);
+  });
+
   it('should load the requested donation page', () => {
     component.loadDonations(2);
 
