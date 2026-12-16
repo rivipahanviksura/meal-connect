@@ -24,6 +24,61 @@ import {
   canAccessAdminFeatures,
 } from '../permissions/navigation-permissions';
 
+
+export function calculateSessionExpiresAt(
+  accessToken: string,
+  expiresIn: number,
+  loginStartedAt: number,
+): number | null {
+  const lifetimeMs = expiresIn * 1000;
+  const deadline = loginStartedAt + lifetimeMs;
+
+  if (
+    !accessToken.trim() ||
+    !Number.isFinite(lifetimeMs) ||
+    lifetimeMs <= 0 ||
+    !Number.isFinite(deadline) ||
+    loginStartedAt > Date.now()
+  ) {
+    return null;
+  }
+
+  const parts = accessToken.split('.');
+
+  if (parts.length === 1) {
+    return deadline;
+  }
+
+  if (parts.length !== 3 || parts.some(part => !part)) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(
+      atob(
+        parts[1]
+          .replace(/-/g, '+')
+          .replace(/_/g, '/'),
+      ),
+    );
+
+    const jwtDeadline = payload?.exp * 1000;
+
+    if (
+      typeof payload?.exp !== 'number' ||
+      !Number.isFinite(jwtDeadline) ||
+      jwtDeadline <= 0
+    ) {
+      return null;
+    }
+
+    // Never extend the session beyond JWT expiration.
+    return Math.min(deadline, jwtDeadline);
+  } catch {
+    return null;
+  }
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -99,27 +154,30 @@ export class NavigationSessionService {
   establishSession(
     account: NavigationAccount,
     accessToken: string,
-    expiresIn: number
+    expiresIn: number,
+    loginStartedAt: number = Date.now(),
   ): void {
     this.clearExpirationTimer();
 
-    const lifetimeMs = expiresIn * 1000;
+    const expiresAt = calculateSessionExpiresAt(
+      accessToken,
+      expiresIn,
+      loginStartedAt,
+    );
 
     if (
       !account.isActive ||
-      !accessToken.trim() ||
-      !Number.isFinite(lifetimeMs) ||
-      lifetimeMs <= 0
+      expiresAt === null ||
+      expiresAt <= Date.now()
     ) {
       this.setError();
       return;
     }
 
-    this.expiresAt = Date.now() + lifetimeMs;
+    this.expiresAt = expiresAt;
 
     this.token.set(accessToken);
     this.setAuthenticatedAccount(account);
-
     this.scheduleExpiration();
   }
 
