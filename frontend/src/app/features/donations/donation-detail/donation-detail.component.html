@@ -1,6 +1,18 @@
 <main class="donation-detail-page">
   <h1>Donation Details</h1>
-  <a routerLink="/" class="back-link">Back to Home</a>
+  @if (canReturnToMyDonations()) {
+    <a routerLink="/restaurant/donations" class="back-link">
+      Back to My Donations
+    </a>
+  } @else {
+    <a routerLink="/" class="back-link">Back to Home</a>
+  }
+
+  @if (publishing()) {
+    <p class="loading-message" role="status">
+      Publishing donation...
+    </p>
+  }
 
   @if (loading()) {
     <p class="loading-message" role="status">
@@ -149,6 +161,7 @@
           [donation]="item"
           [availability]="availability()"
           (editRequested)="startEditing($event)"
+          (publishRequested)="publishDonation($event)"
           (donationCancelled)="onDonationCancelled($event)"
           (refreshRequested)="loadDonation()"
         />
