@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { vi } from 'vitest';
 
 import { NavigationSessionService } from '../../core/services/navigation-session';
 import { NgoDonations } from './ngo-donations';
@@ -34,6 +35,7 @@ describe('NGO donation browsing', () => {
     http.expectOne({ method: 'GET', url: endpoint + page }).flush({
       data,
       pagination: { page, page_size: 20, total_items: data.length, total_pages: totalPages },
+
     });
   }
 
@@ -51,6 +53,10 @@ describe('NGO donation browsing', () => {
       organizationId: 2,
       membershipActive: true,
       verificationStatus: 'approved',
+      organizationType: 'ngo',
+      membershipStatus: 'active',
+      applicationStatus: 'verified',
+      canAccessOrganizationFeatures: true,
     }, 'test-token', 3600);
     fixture = TestBed.createComponent(NgoDonations);
   });
@@ -149,5 +155,127 @@ describe('NGO donation browsing', () => {
     const request = http.expectOne(endpoint + '1');
     fixture.destroy();
     expect(request.cancelled).toBe(true);
+  });
+
+  it('ignores a delayed donation response after logout', () => {
+    const previousRequest = http.expectOne(endpoint + '1');
+
+    session.clear();
+
+    previousRequest.flush({
+      data: [listing],
+      pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+    });
+
+    const page = render();
+    expect(page.querySelector('article')).toBeNull();
+    expect(page.textContent).toContain('Please sign in again');
+  });
+
+  it('keeps the new session when an earlier account request returns 401', () => {
+    const previousRequest = http.expectOne(endpoint + '1');
+    const previousAccount = session.account()!;
+
+    session.establishSession(
+      { ...previousAccount, userId: 3, organizationId: 4 },
+      'new-test-token',
+      3600,
+    );
+
+    previousRequest.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    expect(session.accessToken()).toBe('new-test-token');
+    expect(session.account()?.userId).toBe(3);
+    expect(render().querySelector('article')).toBeNull();
+
+    const newRequest = http.expectOne(endpoint + '1');
+    expect(newRequest.request.headers.get('Authorization')).toBe('Bearer new-test-token');
+
+    newRequest.flush({
+      data: [{ ...listing, title: 'New account donation' }],
+      pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+    });
+
+    expect(render().querySelector('article')?.textContent).toContain('New account donation');
+  });
+
+  it('ignores a delayed successful response from the previous account', () => {
+    const previousRequest = http.expectOne(endpoint + '1');
+    session.establishSession(
+      { ...session.account()!, userId: 3, organizationId: 4 },
+      'new-test-token',
+      3600,
+    );
+
+    render();
+    const currentRequest = http.expectOne(endpoint + '1');
+    expect(currentRequest.request.headers.get('Authorization')).toBe('Bearer new-test-token');
+    currentRequest.flush({
+      data: [{ ...listing, title: 'New account donation' }],
+      pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+    });
+    previousRequest.flush({
+      data: [listing],
+      pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+    });
+
+    const page = render();
+    expect(page.textContent).toContain('New account donation');
+    expect(page.textContent).not.toContain(listing.title);
+  });
+
+  it('preserves a new sign-in when the previous session used the same token', () => {
+    const previousRequest = http.expectOne(endpoint + '1');
+    const account = session.account()!;
+    session.clear();
+    session.establishSession(account, 'test-token', 3600);
+
+    previousRequest.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    expect(session.accessToken()).toBe('test-token');
+    expect(session.account()).toEqual(account);
+    render();
+    respond(1, 1);
+    expect(render().textContent).toContain(listing.title);
+  });
+
+  it.each([
+    { membershipStatus: 'removed', membershipActive: false },
+    { verificationStatus: 'suspended', applicationStatus: 'suspended' },
+  ] as const)('hides loaded donations when NGO access changes %j', changes => {
+    respond(1, 1);
+    expect(render().querySelector('article')).not.toBeNull();
+
+    session.setAuthenticatedAccount({
+      ...session.account()!,
+      ...changes,
+      canAccessOrganizationFeatures: false,
+    });
+
+    const page = render();
+    expect(page.querySelector('article')).toBeNull();
+    expect(page.querySelector('[role="alert"]')).not.toBeNull();
+    expect(session.accessToken()).toBe('test-token');
+    http.expectNone(endpoint + '1');
+  });
+
+  it('ignores a donation response received after the session expires', () => {
+    const request = http.expectOne(endpoint + '1');
+    const expiredTime = Date.now() + 3_600_001;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(expiredTime);
+
+    try {
+      request.flush({
+        data: [listing],
+        pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+      });
+
+      const page = render();
+      expect(session.accessToken()).toBeNull();
+      expect(page.querySelector('article')).toBeNull();
+      expect(page.textContent).toContain('Please sign in again');
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

@@ -23,6 +23,7 @@ export class NavigationSessionService {
   });
 
   private readonly token = signal<string | null>(null);
+  private readonly sessionVersion = signal(0);
 
   private expirationTimer: ReturnType<typeof setTimeout> | null = null;
   private expiresAt: number | null = null;
@@ -30,6 +31,7 @@ export class NavigationSessionService {
   readonly session = this.state.asReadonly();
 
   readonly accessToken = this.token.asReadonly();
+  readonly credentialVersion = this.sessionVersion.asReadonly();
 
   readonly account = computed<NavigationAccount | null>(() => {
     const current = this.state();
@@ -102,6 +104,7 @@ export class NavigationSessionService {
 
     this.expiresAt = Date.now() + lifetimeMs;
 
+    this.sessionVersion.update(version => version + 1);
     this.token.set(accessToken);
     this.setAuthenticatedAccount(account);
 
