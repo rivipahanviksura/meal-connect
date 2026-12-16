@@ -18,6 +18,18 @@ export function validDonationDetail(value: unknown, id: number): value is Donati
   if (!record(value) || !record(value['data'])) return false;
   const d = value['data'];
   const a = value['owner_actions'];
+  const organization = value['organization'];
+
+  if (organization !== undefined) {
+    if (
+      !record(organization) ||
+      organization['organization_id'] !== d['organization_id'] ||
+      !text(organization['name']) ||
+      !['restaurant', 'bakery'].some(type => type === organization['type'])
+    ) {
+      return false;
+    }
+  }
   const total = quantity(d['total_quantity']);
   const allocated = quantity(d['allocated_quantity']);
   const remaining = quantity(d['remaining_quantity']);

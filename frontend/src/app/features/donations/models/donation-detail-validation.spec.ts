@@ -9,6 +9,39 @@ const fixture = () => ({ data: {
 }, owner_actions: { can_edit: true, can_cancel: true } });
 
 describe('Donation detail response validation', () => {
+  it('accepts a valid donor organization summary', () => {
+    expect(validDonationDetail({
+      ...fixture(),
+      organization: {
+        organization_id: 6,
+        name: 'Test Restaurant',
+        type: 'restaurant',
+      },
+    }, 8)).toBe(true);
+  });
+
+  it('rejects a mismatched donor organization ID', () => {
+    expect(validDonationDetail({
+      ...fixture(),
+      organization: {
+        organization_id: 999,
+        name: 'Test Restaurant',
+        type: 'restaurant',
+      },
+    }, 8)).toBe(false);
+  });
+
+  it('rejects an invalid donor organization type', () => {
+    expect(validDonationDetail({
+      ...fixture(),
+      organization: {
+        organization_id: 6,
+        name: 'Test Organization',
+        type: 'ngo',
+      },
+    }, 8)).toBe(false);
+  });
+
   it('accepts the complete decimal-string response', () => expect(validDonationDetail(fixture(), 8)).toBe(true));
   it('rejects a mismatched ID', () => expect(validDonationDetail(fixture(), 9)).toBe(false));
   it('rejects missing metadata', () => expect(validDonationDetail({ data: {} }, 8)).toBe(false));

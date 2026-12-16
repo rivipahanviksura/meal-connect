@@ -56,6 +56,23 @@
           <dd>{{ item.organization_id }}</dd>
         </div>
 
+        @if (detail()?.organization; as donor) {
+          <div class="detail-item">
+            <dt>Donor Organization</dt>
+            <dd>{{ donor.name }}</dd>
+          </div>
+
+          <div class="detail-item">
+            <dt>Organization Type</dt>
+            <dd>{{ donor.type === 'restaurant' ? 'Restaurant' : 'Bakery' }}</dd>
+          </div>
+        } @else {
+          <div class="detail-item">
+            <dt>Donor Organization</dt>
+            <dd>Not provided</dd>
+          </div>
+        }
+
         <div class="detail-item">
           <dt>Food Category</dt>
           <dd>{{ item.category?.replaceAll('_', ' ') }}</dd>
