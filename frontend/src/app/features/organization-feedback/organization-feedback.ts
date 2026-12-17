@@ -40,13 +40,13 @@ function parseApplication(value: unknown, organizationId: number): ApplicantSumm
   };
 }
 
-function responseData(response: unknown): Record<string, unknown> | null {
-  if (!response || typeof response !== 'object' || !('data' in response)) return null;
-  const data = response.data;
-  return data && typeof data === 'object' && !Array.isArray(data)
-    ? (data as Record<string, unknown>)
-    : null;
-}
+
+import {
+  isConfirmedDocumentUpload,
+  validateVerificationFile,
+  confirmVerificationResubmission,
+  isConfirmedApplicationSubmission
+} from '../../shared/verification/verification-workflow';
 
 @Component({
   selector: 'app-organization-feedback',
@@ -184,20 +184,11 @@ export class OrganizationFeedback implements OnInit {
     this.feedbackMessage.set(null);
     const file = input.files?.[0];
     const type = this.documentType();
-    const extensions: Record<string, string[]> = {
-      'application/pdf': ['.pdf'],
-      'image/jpeg': ['.jpg', '.jpeg'],
-      'image/png': ['.png'],
-    };
     if (!file || !documentTypes.some((option) => option.value === type)) {
       this.errorMessage.set('Choose a valid document type and file.');
       return;
     }
-    if (
-      !extensions[file.type]?.some((ext) => file.name.toLowerCase().endsWith(ext)) ||
-      file.size === 0 ||
-      file.size > 5 * 1024 * 1024
-    ) {
+    if (validateVerificationFile(file)) {
       this.errorMessage.set('Choose a non-empty PDF, JPG or PNG file no larger than 5 MiB.');
       return;
     }
@@ -212,16 +203,7 @@ export class OrganizationFeedback implements OnInit {
       .subscribe({
         next: (response) => {
           if (!this.current(token, organizationId) || !this.canUpload()) return;
-          const data = responseData(response);
-          const documentId = data?.['document_id'];
-          if (
-            typeof documentId !== 'number' ||
-            !Number.isSafeInteger(documentId) ||
-            documentId <= 0 ||
-            data?.['document_type'] !== type ||
-            data?.['content_type'] !== file.type ||
-            data?.['file_size_bytes'] !== file.size
-          ) {
+          if (!isConfirmedDocumentUpload(response, type, file)) {
             this.record.set(null);
             this.errorMessage.set(
               'Document upload could not be confirmed. Refresh status and check your documents before retrying.',
@@ -241,7 +223,7 @@ export class OrganizationFeedback implements OnInit {
     const ctx = this.context();
     const app = this.application();
     if (!ctx || !app || !this.canResubmit() || this.loading() || this.busy()) return;
-    if (!window.confirm('Submit your corrected application for verification?')) return;
+    if (!confirmVerificationResubmission()) return;
     const { token, organizationId } = ctx;
     if (!this.current(token, organizationId) || !this.canResubmit()) return;
     this.resetErrors();
@@ -257,12 +239,11 @@ export class OrganizationFeedback implements OnInit {
         next: (response) => {
           if (!this.current(token, organizationId)) return;
           this.record.set(null);
-          const data = responseData(response);
-          if (
-            data?.['application_id'] !== app.application_id ||
-            data?.['organization_id'] !== organizationId ||
-            data?.['status'] !== 'pending_verification'
-          ) {
+          if (!isConfirmedApplicationSubmission(
+            response,
+            app.application_id,
+            organizationId
+          )) {
             this.errorMessage.set(
               'Resubmission could not be confirmed. Refresh status before trying again.',
             );

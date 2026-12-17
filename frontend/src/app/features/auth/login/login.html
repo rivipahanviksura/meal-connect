@@ -22,10 +22,34 @@
       @if (loginMessage(); as message) {
         <p role="status">{{ message }}</p>
       }
-      @if (canContinueApplication()) {
-        <button type="button" (click)="continueApplication()">
-          Continue application
-        </button>
+      @if (canViewProfile() || canContinueApplication()) {
+        <div class="application-navigation">
+
+          @if (canViewProfile()) {
+            <button
+              id="view-organization-profile"
+              class="profile-navigation-button"
+              type="button"
+              [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
+              (click)="viewOrganizationProfile()"
+            >
+              View Organization Profile
+            </button>
+          }
+
+          @if (canContinueApplication()) {
+            <button
+              id="continue-application"
+              class="continue-application-button"
+              type="button"
+              [disabled]="isSubmitting() || isResubmitting() || isUploadingCorrection()"
+              (click)="continueApplication()"
+            >
+              Continue application
+            </button>
+          }
+
+        </div>
       }
 
       <div class="mc-field">

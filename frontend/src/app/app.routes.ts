@@ -174,8 +174,15 @@ export const routes: Routes = [
   {
     path: 'organization/profile',
     title: 'Organization Profile | Meal Connect',
-    canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-view')],
-    loadComponent: unavailableFeature,
+    canActivate: [
+      navigationAccessGuard(
+        ['business_staff', 'ngo_staff'],
+        'application-view'
+      ),
+    ],
+    loadComponent: () =>
+      import('./features/organization/profile/profile')
+        .then(m => m.Profile),
   },
   {
     path: 'organization/verification',
