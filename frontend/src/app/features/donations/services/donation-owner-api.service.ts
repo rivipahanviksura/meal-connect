@@ -13,8 +13,15 @@ import {
   DonationOwnerCancellation,
 } from '../models/donation-owner-actions.model';
 
+export interface DonationOrganizationSummary {
+  organization_id: number;
+  name: string;
+  type: 'restaurant' | 'bakery';
+}
+
 export interface DonationOwnerDetailResponse
   extends DonationOwnerResponse {
+  organization?: DonationOrganizationSummary;
   owner_actions: DonationOwnerActionAvailability;
 }
 

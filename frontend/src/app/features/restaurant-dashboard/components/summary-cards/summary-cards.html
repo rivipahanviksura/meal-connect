@@ -1,0 +1,23 @@
+﻿<section aria-label="Donation overview">
+  <h2>Donation Overview</h2>
+
+  @if (metrics().length === 0) {
+    <p class="mc-feedback" role="status">
+      Dashboard statistics are unavailable.
+    </p>
+  } @else {
+    <div class="mc-card-grid mc-card-grid--three">
+      @for (metric of metrics(); track metric.key) {
+        <article class="mc-card mc-stat">
+          <span class="mc-stat__label">
+            {{ metric.label }}
+          </span>
+
+          <strong class="mc-stat__value">
+            {{ metric.value }}
+          </strong>
+        </article>
+      }
+    </div>
+  }
+</section>

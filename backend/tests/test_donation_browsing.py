@@ -404,6 +404,17 @@ def test_verified_ngo_can_view_available_detail(db, client):
     assert Decimal(data["remaining_quantity"]) == Decimal("10.00")
     assert data["pickup_city"] == "Colombo"
 
+    assert response.json()["organization"] == {
+        "organization_id": 2,
+        "name": "Test Restaurant",
+        "type": "restaurant",
+    }
+
+    assert response.json()["owner_actions"] == {
+        "can_edit": False,
+        "can_cancel": False,
+    }
+
 
 def test_business_can_view_own_draft(db, client):
     create_donation(db, 1, status=DonationStatus.draft)

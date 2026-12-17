@@ -32,7 +32,9 @@ export const routes: Routes = [
       {
         path: 'dashboard',
         title: 'Restaurant Dashboard | Meal Connect',
-        loadComponent: unavailableFeature,
+        loadComponent: () =>
+          import('./features/restaurant-dashboard/dashboard/restaurant-dashboard')
+            .then(m => m.RestaurantDashboard),
       },
       {
         path: 'donations/create',
@@ -53,7 +55,9 @@ export const routes: Routes = [
       {
         path: 'donations',
         title: 'My Donations | Meal Connect',
-        loadComponent: unavailableFeature,
+        loadComponent: () =>
+          import('./features/restaurant-dashboard/my-donations/my-donations')
+            .then(m => m.MyDonations),
       },
       {
         path: 'requests',
@@ -83,6 +87,14 @@ export const routes: Routes = [
         path: 'dashboard',
         title: 'NGO Dashboard | Meal Connect',
         loadComponent: unavailableFeature,
+      },
+      {
+        path: 'donations/:id',
+        title: 'Donation Details | Meal Connect',
+        loadComponent: () =>
+          import('./features/donations/donation-detail/donation-detail.component').then(
+            (m) => m.DonationDetailComponent,
+          ),
       },
       {
         path: 'donations',
@@ -145,7 +157,7 @@ export const routes: Routes = [
       {
         path: 'history',
         pathMatch: 'full',
-        redirectTo: '/admin/dashboard?tab=organizations',
+        redirectTo: '/admin/dashboard?tab=history',
       },
       {
         path: '',

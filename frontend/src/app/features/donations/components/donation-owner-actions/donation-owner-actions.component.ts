@@ -69,6 +69,8 @@ export class DonationOwnerActionsComponent {
 
   readonly editRequested = output<number>();
 
+  readonly publishRequested = output<number>();
+
   readonly donationCancelled =
     output<DonationOwnerListing>();
 
@@ -79,7 +81,7 @@ export class DonationOwnerActionsComponent {
   private readonly deadlineMonitor = effect((onCleanup) => {
     const donation = this.donation();
 
-    if (donation.status !== 'available') {
+    if (donation.status !== 'available' && donation.status !== 'draft') {
       this.deadlineExpired.set(false);
       return;
     }
@@ -167,6 +169,28 @@ export class DonationOwnerActionsComponent {
     this.availability().can_cancel === true &&
     Number(this.donation().allocated_quantity) === 0
   );
+
+  readonly canPublish = computed(() =>
+    this.donation().status === 'draft' &&
+    this.isOwner() &&
+    this.isManageable() &&
+    this.permissions.canPublishDonation() &&
+    !this.deadlineExpired() &&
+    Date.parse(this.donation().pickup_deadline) > Date.now()
+  );
+
+  requestPublish(): void {
+    if (
+      !this.canPublish() ||
+      this.isSubmitting() ||
+      this.confirmationDonationId !== null ||
+      !(Date.parse(this.donation().pickup_deadline) > Date.now())
+    ) {
+      return;
+    }
+
+    this.publishRequested.emit(this.donation().donation_id);
+  }
 
   requestEdit(): void {
     if (!this.canEdit() || this.isSubmitting()) {

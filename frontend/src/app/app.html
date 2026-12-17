@@ -19,7 +19,7 @@
     </div>
   }
 
-  <div class="app-content">
+  <div class="app-content" [class.dashboard-layout]="navigationSession.isAuthenticated()">
     @if (navigationSession.isAuthenticated()) {
       <app-sidebar [account]="account()" />
     }

@@ -9,6 +9,7 @@ from app.api.dependencies import (
     get_current_organization,
     require_roles,
 )
+from app.core.exception_handlers import APIException
 from app.db.models.organization import Organization
 from app.db.models.user import User, UserRole
 from app.db.session import get_db
@@ -125,8 +126,26 @@ def get_donation_listing_detail(
             organization_id=organization.organization_id,
         )
 
+    donor_organization = (
+        organization
+        if organization.organization_id == donation.organization_id
+        else db.get(Organization, donation.organization_id)
+    )
+
+    if donor_organization is None:
+        raise APIException(
+            404,
+            "NOT_FOUND",
+            "Donation organization not found.",
+        )
+
     return {
         "data": donation,
+        "organization": {
+            "organization_id": donor_organization.organization_id,
+            "name": donor_organization.name,
+            "type": donor_organization.type,
+        },
         "owner_actions": owner_actions,
     }
 

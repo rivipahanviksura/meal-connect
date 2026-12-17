@@ -17,13 +17,14 @@ describe('Login', () => {
   function flushAccountContext(
     http: HttpTestingController,
     status: 'pending_verification' | 'rejected',
+    token = 'test-access-token',
   ): void {
     const request = http.expectOne({
       method: 'GET',
       url: '/api/v1/auth/me',
     });
 
-    expect(request.request.headers.get('Authorization')).toBe('Bearer test-access-token');
+    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + token);
 
     request.flush({
       data: {
@@ -174,6 +175,174 @@ describe('Login', () => {
       http.verify();
     },
   );
+
+
+  function startTimedLogin(http: HttpTestingController) {
+    component.form.setValue({
+      email: 'demo@example.com',
+      password: 'ExamplePassword123!',
+    });
+
+    component.submit();
+
+    return http.expectOne({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+    });
+  }
+
+  function timedLoginResponse(
+    expiresIn: number,
+    token = 'test-access-token',
+  ) {
+    return {
+      data: {
+        access_token: token,
+        token_type: 'bearer',
+        expires_in: expiresIn,
+        user: {
+          user_id: 1,
+          email: 'demo@example.com',
+          role: 'ngo_staff',
+        },
+      },
+    };
+  }
+
+  it('counts login and account context delays against session lifetime', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    const start = Date.now();
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 10000);
+    request.flush(timedLoginResponse(60));
+
+    clock.mockReturnValue(start + 20000);
+    flushAccountContext(http, 'pending_verification');
+
+    http.expectOne(
+      '/api/v1/organization-applications/me'
+    ).flush({ data: [] });
+
+    clock.mockReturnValue(start + 59999);
+
+    expect(session.expireSessionIfNeeded()).toBe(false);
+    expect(session.isAuthenticated()).toBe(true);
+
+    clock.mockReturnValue(start + 60000);
+
+    expect(session.expireSessionIfNeeded()).toBe(true);
+    expect(session.accessToken()).toBeNull();
+    expect(session.isAuthenticated()).toBe(false);
+
+    http.verify();
+  });
+
+  it('rejects login responses received after token lifetime', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    const start = Date.now();
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 60000);
+    request.flush(timedLoginResponse(60));
+
+    http.expectNone('/api/v1/auth/me');
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(component.loginError()).toBeTruthy();
+    expect(component.isSubmitting()).toBe(false);
+
+    expect(
+      TestBed.inject(Router).navigateByUrl
+    ).not.toHaveBeenCalled();
+
+    http.verify();
+  });
+
+  it('rejects expiration during account context loading', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    const start = Date.now();
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 10000);
+    request.flush(timedLoginResponse(60));
+
+    clock.mockReturnValue(start + 60000);
+    flushAccountContext(http, 'pending_verification');
+
+    http.expectNone(
+      '/api/v1/organization-applications/me'
+    );
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(component.loginError()).toBeTruthy();
+    expect(component.isSubmitting()).toBe(false);
+
+    expect(
+      TestBed.inject(Router).navigateByUrl
+    ).not.toHaveBeenCalled();
+
+    http.verify();
+  });
+
+  it('rejects a JWT that expires during account context loading', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+
+    const start = Math.floor(Date.now() / 1000) * 1000;
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const token =
+      'e30.' +
+      btoa(JSON.stringify({ exp: start / 1000 + 15 })) +
+      '.mock';
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 10000);
+    request.flush(timedLoginResponse(60, token));
+
+    clock.mockReturnValue(start + 15000);
+
+    flushAccountContext(
+      http,
+      'pending_verification',
+      token,
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/me'
+    );
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(component.loginError()).toBeTruthy();
+
+    expect(
+      TestBed.inject(Router).navigateByUrl
+    ).not.toHaveBeenCalled();
+
+    http.verify();
+  });
 
   it('shows the API error and allows another attempt after a 401', () => {
     const http = TestBed.inject(HttpTestingController);

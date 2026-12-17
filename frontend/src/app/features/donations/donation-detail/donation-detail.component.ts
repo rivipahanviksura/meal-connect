@@ -1,4 +1,5 @@
 import { FoodSafety } from '../../../shared/food-safety/food-safety';
+import { DonationApi } from '../services/donation-api';
 import {
   Component,
   ChangeDetectionStrategy,
@@ -6,14 +7,16 @@ import {
   inject,
   signal,
   computed,
+  effect,
   OnInit,
 } from '@angular/core';
 
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
+import { validDonationDetail, donationDetailError } from '../models/donation-detail-validation';
 
 import {
   DonationOwnerListing,
@@ -41,6 +44,7 @@ import {
   standalone: true,
   imports: [
     DatePipe,
+    RouterLink,
     FormsModule,
     DonationOwnerActionsComponent,
     FoodSafety,
@@ -52,6 +56,7 @@ import {
 export class DonationDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(DonationOwnerApiService);
+  private readonly publishApi = inject(DonationApi);
   private readonly session = inject(NavigationSessionService);
   private readonly permissions = inject(ActionPermissionsService);
   private readonly destroyRef = inject(DestroyRef);
@@ -63,6 +68,9 @@ export class DonationDetailComponent implements OnInit {
 
   readonly loading = signal(false);
   readonly saving = signal(false);
+  readonly publishing = signal(false);
+  readonly canReturnToMyDonations =
+    this.permissions.canManageDonations;
   readonly editing = signal(false);
 
   readonly errorMessage = signal('');
@@ -71,6 +79,29 @@ export class DonationDetailComponent implements OnInit {
   readonly editTitle = signal('');
 
   private loadVersion = 0;
+  private readonly initialToken = this.session.accessToken();
+
+  readonly isOwner = computed(() => {
+    const item = this.donation();
+    const account = this.session.account();
+    return !!item &&
+      !!account &&
+      !!this.initialToken &&
+      this.session.accessToken() === this.initialToken &&
+      account.role === 'business_staff' &&
+      account.organizationId === item.organization_id &&
+      this.permissions.canManageDonations();
+  });
+
+  constructor() {
+    effect(() => {
+      if (this.session.accessToken() !== this.initialToken || !this.permissions.canViewDonationDetails()) {
+        this.detail.set(null);
+        this.editing.set(false);
+        this.successMessage.set('');
+      }
+    });
+  }
 
   readonly donation = computed(
     () => this.detail()?.data ?? null,
@@ -90,6 +121,7 @@ export class DonationDetailComponent implements OnInit {
     return (
       donation !== null &&
       account !== null &&
+      this.isOwner() &&
       account.organizationId === donation.organization_id &&
       this.permissions.canEditDonation() &&
       this.availability().can_edit === true &&
@@ -134,6 +166,12 @@ export class DonationDetailComponent implements OnInit {
 
     const token = this.session.accessToken();
 
+    this.detail.set(null);
+    if (!token || token !== this.initialToken || this.session.expireSessionIfNeeded() || !this.permissions.canViewDonationDetails()) {
+      this.loading.set(false);
+      this.errorMessage.set('You are not authorized to view this donation.');
+      return;
+    }
     this.loading.set(true);
 
     this.api.getDonationDetails(donationId)
@@ -149,11 +187,22 @@ export class DonationDetailComponent implements OnInit {
         next: response => {
           if (
             version !== this.loadVersion ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
 
+          if (!validDonationDetail(response, donationId)) {
+            this.errorMessage.set('Invalid donation response. Please try again.');
+            this.editing.set(false);
+            return;
+          }
+          const account = this.session.account();
+          if (account?.role === 'business_staff' && account.organizationId !== response.data.organization_id) {
+            this.errorMessage.set('You are not authorized to view this donation.');
+            return;
+          }
           this.detail.set(response);
 
           if (!this.canEdit()) {
@@ -164,7 +213,8 @@ export class DonationDetailComponent implements OnInit {
         error: error => {
           if (
             version !== this.loadVersion ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
@@ -172,22 +222,94 @@ export class DonationDetailComponent implements OnInit {
           this.detail.set(null);
           this.editing.set(false);
 
-          if (error.status === 404) {
-            this.errorMessage.set(
-              'Donation not found.',
-            );
-          } else if (
-            error.status === 401 ||
-            error.status === 403
+          this.errorMessage.set(donationDetailError(error));
+          if (error?.status === 401) this.session.clear();
+        },
+      });
+  }
+
+  publishDonation(donationId: number): void {
+    const donation = this.donation();
+    const token = this.session.accessToken();
+    const account = this.session.account();
+
+    if (
+      !donation ||
+      donation.donation_id !== donationId ||
+      donation.status !== 'draft' ||
+      !this.isOwner() ||
+      !this.permissions.canPublishDonation() ||
+      this.loading() ||
+      this.saving() ||
+      this.editing() ||
+      !token ||
+      token !== this.initialToken ||
+      !account ||
+      this.session.expireSessionIfNeeded() ||
+      !(Date.parse(donation.pickup_deadline) > Date.now())
+    ) {
+      return;
+    }
+
+    const organizationId = donation.organization_id;
+
+    const isCurrent = () =>
+      this.donationId() === donationId &&
+      this.session.accessToken() === token &&
+      this.session.account()?.userId === account.userId &&
+      this.session.account()?.organizationId === organizationId &&
+      this.permissions.canPublishDonation();
+
+    this.saving.set(true);
+    this.publishing.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+
+    this.publishApi.publish(donationId, token)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.saving.set(false);
+          this.publishing.set(false);
+        }),
+      )
+      .subscribe({
+        next: response => {
+          if (!isCurrent()) return;
+
+          const data = response?.data;
+
+          if (
+            data?.donation_id !== donationId ||
+            data?.organization_id !== organizationId ||
+            data?.status !== 'available'
           ) {
             this.errorMessage.set(
-              'You are not authorized to view this donation.',
+              'Publication could not be confirmed. Refresh before retrying.',
             );
-          } else {
-            this.errorMessage.set(
-              'Unable to load donation details.',
-            );
+            this.detail.set(null);
+            return;
           }
+
+          this.successMessage.set(
+            'Donation published successfully.',
+          );
+
+          this.loadDonation();
+        },
+
+        error: error => {
+          if (!isCurrent()) return;
+
+          if (error?.status === 401) {
+            this.session.clear();
+          }
+
+          this.errorMessage.set(
+            error?.status === 409
+              ? 'This donation cannot be published in its current state. Please refresh.'
+              : 'Unable to publish the donation. Please refresh and try again.',
+          );
         },
       });
   }
@@ -268,7 +390,8 @@ export class DonationDetailComponent implements OnInit {
         next: () => {
           if (
             this.donationId() !== donationId ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
@@ -285,7 +408,8 @@ export class DonationDetailComponent implements OnInit {
         error: () => {
           if (
             this.donationId() !== donationId ||
-            this.session.accessToken() !== token
+            this.session.accessToken() !== token ||
+            !this.permissions.canViewDonationDetails()
           ) {
             return;
           }
@@ -301,6 +425,7 @@ export class DonationDetailComponent implements OnInit {
     donation: DonationOwnerListing,
   ): void {
     if (
+      !this.isOwner() ||
       donation.donation_id !== this.donationId()
     ) {
       return;
@@ -308,13 +433,8 @@ export class DonationDetailComponent implements OnInit {
 
     this.editing.set(false);
 
-    this.detail.set({
-      data: donation,
-      owner_actions: {
-        can_edit: false,
-        can_cancel: false,
-      },
-    });
+    this.detail.set(null);
+    this.loadDonation();
 
     this.successMessage.set(
       'Donation cancelled successfully.',

@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter, Observable, Subscription } from 'rxjs';
 import { NavigationSessionService } from '../../core/services/navigation-session';
+import { ActionPermissionsService } from '../../core/services/action-permissions';
 import {
   AdminApplicationDetail,
   AdminApplicationDocument,
@@ -12,6 +13,8 @@ import {
   AdminDecisionType,
   AdminDocumentDecision,
   AdminDonationRecord,
+  AdminHistoryEntity,
+  AdminHistoryRecord,
   AdminModerationStatus,
   AdminOrganizationRecord,
   AdminOrgType,
@@ -41,6 +44,7 @@ export class AdminDashboardComponent implements OnInit {
   private detailRequest?: Subscription;
   private downloadRequest?: Subscription;
   private readonly session = inject(NavigationSessionService);
+  private readonly permissions = inject(ActionPermissionsService);
   private readonly sessionToken = this.session.accessToken();
   private readonly sessionUserId = this.session.account()?.userId;
   private readonly sessionRequests = new Subscription();
@@ -49,6 +53,7 @@ export class AdminDashboardComponent implements OnInit {
     () =>
       !this.sessionInvalidated() &&
       this.session.isAdmin() &&
+      this.permissions.canReviewApplications() &&
       !!this.sessionToken &&
       this.session.accessToken() === this.sessionToken &&
       this.session.account()?.userId === this.sessionUserId,
@@ -148,10 +153,21 @@ export class AdminDashboardComponent implements OnInit {
     this.search.set('');
     this.statusFilter.set('pending');
     this.typeFilter.set('');
+    this.historyRecords.set([]);
+    this.historyPagination.set(null);
+    this.historyError.set(null);
+    this.historyLoading.set(false);
+    this.historyFilter.set('');
     this.activeTab.set('organizations');
   }
 
-  readonly tabs: AdminTabKey[] = ['organizations', 'accounts', 'donations', 'requests'];
+  readonly tabs: AdminTabKey[] = ['organizations', 'accounts', 'donations', 'requests', 'history'];
+  readonly historyRecords = signal<AdminHistoryRecord[]>([]);
+  readonly historyPagination = signal<AdminPagination | null>(null);
+  readonly historyLoading = signal(false);
+  readonly historyError = signal<string | null>(null);
+  readonly historyFilter = signal<AdminHistoryEntity | ''>('');
+
   readonly activeTab = signal<AdminTabKey>('organizations');
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
@@ -243,12 +259,21 @@ export class AdminDashboardComponent implements OnInit {
   });
   readonly approvalBlockers = computed(() => this.getApprovalBlockers());
 
-  readonly canApproveApplication = computed(() => this.approvalBlockers().length === 0);
+  readonly canApproveApplication = computed(
+    () =>
+      this.sessionAvailable() &&
+      this.permissions.canApproveApplication() &&
+      this.approvalBlockers().length === 0,
+  );
 
   readonly canDecideApplication = computed(() => {
     const application = this.detail();
 
     return (
+      this.sessionAvailable() &&
+      (this.decision() === 'approved'
+        ? this.permissions.canApproveApplication()
+        : this.permissions.canRejectApplication()) &&
       application !== null &&
       application.verification_status === 'pending' &&
       !!application.submitted_at &&
@@ -261,6 +286,10 @@ export class AdminDashboardComponent implements OnInit {
       if (!this.ensureSession()) return;
       const tab = this.tabs.find((item) => item === params.get('tab'));
       this.activeTab.set(tab ?? 'organizations');
+
+      if (tab === 'history') {
+        this.loadHistory();
+      }
     });
     this.loadQueue();
     this.loadOverview();
@@ -274,11 +303,46 @@ export class AdminDashboardComponent implements OnInit {
     if (!this.ensureSession() || !this.tabs.includes(tab)) return;
     if (!this.router || !this.route) {
       this.activeTab.set(tab);
+
+      if (tab === 'history') {
+        this.loadHistory();
+      }
+
       return;
     }
     void this.router.navigate(['/admin/dashboard'], { queryParams: { tab } }).catch(() => {
       if (this.ensureSession())
         this.error.set('Unable to change dashboard section. Please try again.');
+    });
+  }
+
+  loadHistory(page = 1): void {
+    if (!this.ensureSession() || this.historyLoading()) {
+      return;
+    }
+
+    this.historyLoading.set(true);
+    this.historyError.set(null);
+    this.historyRecords.set([]);
+    this.historyPagination.set(null);
+
+    this.sessionBound(
+      this.service.getHistory({
+        page,
+        page_size: 20,
+        entity_type: this.historyFilter() || undefined,
+      }),
+    ).subscribe({
+      next: (response) => {
+        this.historyRecords.set(response.data);
+        this.historyPagination.set(response.pagination);
+        this.historyLoading.set(false);
+      },
+
+      error: (err: Error) => {
+        this.historyError.set(err.message);
+        this.historyLoading.set(false);
+      },
     });
   }
 
@@ -650,6 +714,13 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   canReviewDocument(document: AdminApplicationDocument): boolean {
+    if (
+      !this.sessionAvailable() ||
+      !this.permissions.canReviewDocuments()
+    ) {
+      return false;
+    }
+
     const application = this.detail();
 
     if (
@@ -1060,7 +1131,12 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   download(appId: number, docId: number, filename: string): void {
-    if (!this.ensureSession()) return;
+    if (
+      !this.ensureSession() ||
+      !this.permissions.canReviewDocuments()
+    ) {
+      return;
+    }
     if (
       this.detail()?.application_id !== appId ||
       !this.detail()?.documents.some((doc) => doc.document_id === docId)
