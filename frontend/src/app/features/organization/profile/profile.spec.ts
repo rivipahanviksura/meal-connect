@@ -1370,16 +1370,15 @@ describe('MEAL-86 Organization Profile', () => {
     expect(component.application()).toBeNull();
     expect(component.successMessage()).toBeNull();
 
-    expect(sessionMock.refreshAccountContext)
-      .not.toHaveBeenCalled();
+    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(1);
   });
 
   it('waits for account context refresh before reloading the profile', () => {
     const refresh = new Subject<boolean>();
 
-    sessionMock.refreshAccountContext.mockReturnValue(refresh);
-
     render();
+
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
 
     setApplicationStatus('pending_verification');
 
@@ -1402,9 +1401,9 @@ describe('MEAL-86 Organization Profile', () => {
   });
 
   it('does not reload the profile when account context refresh fails', () => {
-    sessionMock.refreshAccountContext.mockReturnValue(of(false));
-
     render();
+
+    sessionMock.refreshAccountContext.mockReturnValue(of(false));
 
     component.submitDraft();
 
@@ -1437,7 +1436,7 @@ describe('MEAL-86 Organization Profile', () => {
     button.click();
     fixture.detectChanges();
 
-    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(1);
+    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(2);
     expect(component.loading()).toBe(true);
     expect(button.disabled).toBe(true);
     expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
@@ -1509,7 +1508,7 @@ describe('MEAL-86 Organization Profile', () => {
     retry.click();
     fixture.detectChanges();
 
-    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(1);
+    expect(sessionMock.refreshAccountContext).toHaveBeenCalledTimes(2);
     expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(2);
     expect(component.errorMessage()).toBeNull();
     expect(component.application()?.status).toBe('draft');
@@ -1978,5 +1977,180 @@ describe('MEAL-86 Organization Profile', () => {
     expect(component.successMessage()).toBeNull();
     expect(component.editingDraft()).toBe(false);
   });
+
+
+  it('waits for initial account context before requesting profile data', () => {
+    const refresh = new Subject<boolean>();
+
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+
+    render();
+
+    expect(component.loading()).toBe(true);
+    expect(profileApiMock.getMyProfile).not.toHaveBeenCalled();
+
+    refresh.next(true);
+    refresh.complete();
+
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(1);
+    expect(component.application()).not.toBeNull();
+  });
+
+  it('blocks initial profile loading when context refresh fails', () => {
+    sessionMock.refreshAccountContext.mockReturnValue(of(false));
+
+    render();
+
+    expect(profileApiMock.getMyProfile).not.toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+    expect(component.errorMessage()).toContain('Unable to refresh');
+  });
+
+  it('blocks initial loading when refreshed permissions are revoked', () => {
+    const refresh = new Subject<boolean>();
+
+    sessionMock.refreshAccountContext.mockReturnValue(refresh);
+
+    render();
+
+    permissionsMock.canViewOwnApplication.set(false);
+
+    refresh.next(true);
+    refresh.complete();
+
+    expect(profileApiMock.getMyProfile).not.toHaveBeenCalled();
+    expect(component.application()).toBeNull();
+  });
+
+  it.each([
+    { status: 'unknown_status' },
+    { documents: null },
+    { draft_details: null },
+    { name: 123 },
+    { review_note: { invalid: true } },
+    {
+      documents: [{
+        document_id: -1,
+        document_type: 'registration_certificate',
+        original_filename: 'test.pdf',
+        content_type: 'application/pdf',
+        file_size_bytes: 100
+      }]
+    }
+  ])('rejects malformed profile data %j', invalid => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of({
+        ...makeResponse([]),
+        data: [{
+          ...makeApplication('draft'),
+          ...invalid
+        }],
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_items: 1,
+          total_pages: 1
+        }
+      })
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+    expect(component.canEdit()).toBe(false);
+    expect(component.canEditDraftDetails()).toBe(false);
+    expect(component.errorMessage()).toContain(
+      'Invalid organization profile response'
+    );
+  });
+
+  it('rejects inconsistent profile pagination', () => {
+    profileApiMock.getMyProfile.mockReturnValue(
+      of({
+        ...makeResponse([makeApplication('draft')]),
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_items: 2,
+          total_pages: 1
+        }
+      })
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+    expect(component.errorMessage()).toContain(
+      'Invalid organization profile response'
+    );
+  });
+
+
+  it('does not resubmit when the applicant cancels confirmation', () => {
+    setApplicationStatus('rejected');
+    render();
+
+    const confirm = vi.spyOn(window, 'confirm')
+      .mockReturnValue(false);
+
+    try {
+      component.confirmResubmission();
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(profileApiMock.resubmitApplication)
+        .not.toHaveBeenCalled();
+
+      expect(component.application()?.status).toBe('rejected');
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('resubmits after the applicant confirms the action', () => {
+    setApplicationStatus('rejected');
+    render();
+
+    const confirm = vi.spyOn(window, 'confirm')
+      .mockReturnValue(true);
+
+    setApplicationStatus('pending_verification');
+
+    try {
+      component.confirmResubmission();
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+
+      expect(profileApiMock.resubmitApplication)
+        .toHaveBeenCalledExactlyOnceWith(1, 'test-token');
+
+      expect(component.application()?.status)
+        .toBe('pending_verification');
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('closes the editor when draft editing permission is revoked', () => {
+    render();
+
+    component.startDraftEditing();
+    fixture.detectChanges();
+
+    expect(component.editingDraft()).toBe(true);
+
+    permissionsMock.canSubmitApplication.set(false);
+    fixture.detectChanges();
+
+    expect(component.editingDraft()).toBe(false);
+    expect(component.isBusy()).toBe(false);
+    expect(profileApiMock.updateDraft).not.toHaveBeenCalled();
+  });
+
+
+
+
+
+
+
 
 });

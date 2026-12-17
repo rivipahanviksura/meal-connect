@@ -38,6 +38,17 @@ import type {
   CreateApplicationRequest
 } from '../../auth/services/registration-api';
 
+import {
+  isOrganizationProfileResponse
+} from '../models/organization-profile-validation';
+
+import {
+  isConfirmedDocumentUpload,
+  validateVerificationFile,
+  confirmVerificationResubmission,
+  isConfirmedApplicationSubmission
+} from '../../../shared/verification/verification-workflow';
+
 @Component({
   selector: 'app-organization-profile',
   standalone: true,
@@ -345,7 +356,7 @@ export class Profile implements OnInit {
   }
 
   ngOnInit(): void {
-    this.loadProfile();
+    this.refreshProfile();
   }
 
   // Refresh permissions before reloading the application status.
@@ -455,6 +466,19 @@ export class Profile implements OnInit {
             return;
           }
 
+          if (!isOrganizationProfileResponse(response)) {
+            this.application.set(null);
+            this.selectedFile.set(null);
+            this.editingDraft.set(false);
+            this.loading.set(false);
+
+            this.errorMessage.set(
+              'Invalid organization profile response. Please refresh.'
+            );
+
+            return;
+          }
+
           this.application.set(profile);
 
           if (profile && savedMessage) {
@@ -551,39 +575,16 @@ export class Profile implements OnInit {
       return;
     }
 
-    if (
-      file.size === 0 ||
-      file.size > MAX_VERIFICATION_DOCUMENT_BYTES
-    ) {
-      this.documentError.set(
-        'Please select a file between 1 byte and 5 MiB.'
-      );
-      return;
-    }
+    const validationError = validateVerificationFile(file);
 
-    if (
-      !ALLOWED_VERIFICATION_DOCUMENT_TYPES.includes(
-        file.type
-      )
-    ) {
-      this.documentError.set(
-        'Only PDF, JPEG and PNG files are allowed.'
-      );
-      return;
-    }
-
-    const extensions: Record<string, string[]> = {
-      'application/pdf': ['.pdf'],
-      'image/jpeg': ['.jpg', '.jpeg'],
-      'image/png': ['.png']
+    const messages = {
+      size: 'Please select a file between 1 byte and 5 MiB.',
+      type: 'Only PDF, JPEG and PNG files are allowed.',
+      extension: 'The file extension must match the document content type.'
     };
 
-    if (!extensions[file.type]?.some(
-      extension => file.name.toLowerCase().endsWith(extension)
-    )) {
-      this.documentError.set(
-        'The file extension must match the document content type.'
-      );
+    if (validationError) {
+      this.documentError.set(messages[validationError]);
       return;
     }
 
@@ -640,26 +641,11 @@ export class Profile implements OnInit {
             return;
           }
 
-          const data =
-            response && typeof response === 'object' &&
-            'data' in response
-              ? response.data
-              : null;
-
-          const document =
-            data && typeof data === 'object'
-              ? data as Record<string, unknown>
-              : null;
-
-          if (
-            !document ||
-            typeof document['document_id'] !== 'number' ||
-            !Number.isSafeInteger(document['document_id']) ||
-            document['document_id'] <= 0 ||
-            document['document_type'] !== this.selectedDocumentType() ||
-            document['content_type'] !== file.type ||
-            document['file_size_bytes'] !== file.size
-          ) {
+          if (!isConfirmedDocumentUpload(
+            response,
+            this.selectedDocumentType(),
+            file
+          )) {
             this.uploading.set(false);
             this.application.set(null);
             this.selectedFile.set(null);
@@ -740,6 +726,25 @@ export class Profile implements OnInit {
   }
 
   // Resubmit a rejected application
+  confirmResubmission(): void {
+    const token = this.profileSession.accessToken();
+
+    if (
+      !token ||
+      !this.isCurrentSession(token) ||
+      !this.canResubmit() ||
+      this.loading() ||
+      this.isBusy() ||
+      this.selectedFile()
+    ) {
+      return;
+    }
+
+    if (confirmVerificationResubmission()) {
+      this.resubmitRejected();
+    }
+  }
+
   resubmitRejected(): void {
     this.submitProfile(true);
   }
@@ -810,11 +815,11 @@ export class Profile implements OnInit {
           this.submitting.set(false);
           this.selectedFile.set(null);
 
-          if (
-            response?.data?.status !== 'pending_verification' ||
-            response?.data?.application_id !== application.application_id ||
-            response?.data?.organization_id !== application.organization_id
-          ) {
+          if (!isConfirmedApplicationSubmission(
+            response,
+            application.application_id,
+            application.organization_id
+          )) {
             this.application.set(null);
             this.profileSession.setError();
 
