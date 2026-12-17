@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import {
   HttpClient,
   provideHttpClient,
@@ -96,6 +97,29 @@ describe('SessionAuthorizationInterceptor', () => {
     controller.verify();
     session.clear();
   });
+
+  it.each([401, 403])(
+    'ignores stale %i side effects after signing in again with the same token',
+    status => {
+      const error = vi.fn();
+      const refresh = vi.spyOn(session, 'refreshAccountContext').mockReturnValue(of(false));
+      http.get('/api/v1/donations?page=1', { headers }).subscribe({ error });
+      const pending = controller.expectOne('/api/v1/donations?page=1');
+
+      session.clear();
+      session.establishSession(restaurant, 'test-token', 1800);
+      const version = session.credentialVersion();
+      pending.flush({}, { status, statusText: 'Old session' });
+
+      expect(refresh).not.toHaveBeenCalled();
+      expect(session.isAuthenticated()).toBe(true);
+      expect(session.accessToken()).toBe('test-token');
+      expect(session.credentialVersion()).toBe(version);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0].status).toBe(status);
+      controller.expectNone('/api/v1/auth/me');
+    },
+  );
 
   it('allows successful authorized requests', () => {
     const next = vi.fn();
