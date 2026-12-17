@@ -195,6 +195,14 @@ export interface CreateApplicationResponse {
   };
 }
 
+export interface RejectedApplicationResponse {
+  data: {
+    application_id: number;
+    organization_id: number;
+    status: 'rejected';
+  };
+}
+
 export interface MyApplicationsResponse {
   data: unknown[];
   pagination: {
@@ -270,6 +278,18 @@ export class RegistrationApi {
   ): Observable<CreateApplicationResponse> {
     return this.api.put<CreateApplicationResponse>(
       `organization-applications/${applicationId}`,
+      request,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+  }
+
+  updateRejectedApplication(
+    applicationId: number,
+    request: CreateApplicationRequest,
+    accessToken: string,
+  ): Observable<RejectedApplicationResponse> {
+    return this.api.put<RejectedApplicationResponse>(
+      `organization-applications/${applicationId}/corrections`,
       request,
       { headers: { Authorization: `Bearer ${accessToken}` } },
     );

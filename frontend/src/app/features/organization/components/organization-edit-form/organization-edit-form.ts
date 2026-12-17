@@ -17,7 +17,8 @@ import type {
 } from '../../models/organization-profile';
 
 import type {
-  CreateApplicationRequest
+  CreateApplicationRequest,
+  ApiFieldError
 } from '../../../auth/services/registration-api';
 
 interface EditField {
@@ -38,6 +39,17 @@ interface EditField {
 export class OrganizationEditForm implements OnInit {
   readonly details = input.required<OrganizationDetails>();
   readonly saving = input(false);
+  readonly serverErrors = input<readonly ApiFieldError[]>([]);
+  readonly fieldChanged = output<string>();
+
+  readonly today = (() => {
+    const now = new Date();
+    return [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0')
+    ].join('-');
+  })();
 
   readonly save = output<CreateApplicationRequest>();
   readonly cancel = output<void>();
@@ -96,6 +108,36 @@ export class OrganizationEditForm implements OnInit {
         validators.push(Validators.email);
       }
 
+      if (field.type === 'date') {
+        validators.push(control => {
+          const value = control.value;
+
+          if (!value) {
+            return null;
+          }
+
+          if (
+            !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) ||
+            value.startsWith('0000-')
+          ) {
+            return { invalidDate: true };
+          }
+
+          const parsed = new Date(value + 'T00:00:00Z');
+
+          if (
+            Number.isNaN(parsed.getTime()) ||
+            parsed.toISOString().slice(0, 10) !== value
+          ) {
+            return { invalidDate: true };
+          }
+
+          return value > this.today
+            ? { futureDate: true }
+            : null;
+        });
+      }
+
       const value = values[field.key];
 
       this.form.addControl(
@@ -106,6 +148,28 @@ export class OrganizationEditForm implements OnInit {
         )
       );
     }
+  }
+
+  fieldError(field: EditField): string | null {
+    const backendError = this.serverErrors().find(
+      error => error.field.split('.').pop() === field.key
+    );
+
+    if (backendError) {
+      return backendError.message;
+    }
+
+    const control = this.form.controls[field.key];
+
+    if (!control?.touched || !control.invalid) {
+      return null;
+    }
+
+    if (control.hasError('futureDate')) {
+      return 'Registration date cannot be in the future.';
+    }
+
+    return `Enter a valid ${field.label.toLowerCase()}.`;
   }
 
   submit(): void {

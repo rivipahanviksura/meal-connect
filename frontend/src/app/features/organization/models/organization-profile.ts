@@ -31,6 +31,14 @@ export interface OrganizationDetails {
   } | null;
 }
 
+export interface OrganizationProfileDetails extends Omit<
+  OrganizationDetails,
+  'representative_name' | 'business_subtype'
+> {
+  representative_name: string | null;
+  business_subtype?: BusinessSubtype | null;
+}
+
 export interface VerificationDocumentMetadata {
   document_id: number;
   document_type: VerificationDocumentType;
@@ -46,6 +54,7 @@ export interface OrganizationApplication {
   status: ApplicationStatus;
   review_note: string | null;
   draft_details: OrganizationDetails | null;
+  organization_details?: OrganizationProfileDetails | null;
   documents: VerificationDocumentMetadata[];
 }
 

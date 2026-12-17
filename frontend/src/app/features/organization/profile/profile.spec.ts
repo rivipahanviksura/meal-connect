@@ -26,6 +26,7 @@ describe('MEAL-86 Organization Profile', () => {
   const profileApiMock = {
     getMyProfile: vi.fn(),
     updateDraft: vi.fn(),
+    updateRejected: vi.fn(),
     uploadDocument: vi.fn(),
     submitApplication: vi.fn(),
     resubmitApplication: vi.fn()
@@ -167,6 +168,150 @@ describe('MEAL-86 Organization Profile', () => {
       }
     });
   }
+
+
+  it.each([
+    'pending_verification',
+    'verified',
+    'rejected',
+    'suspended'
+  ] as const)(
+    'displays organization details for %s without enabling draft editing',
+    status => {
+      const application = makeApplication(status);
+
+      application.organization_details = {
+        ...makeApplication('draft').draft_details!,
+        contact_email: 'profile@example.com',
+        address_line: 'Updated Main Street',
+        representative_name: 'Profile Representative'
+      };
+
+      profileApiMock.getMyProfile.mockReturnValue(
+        of(makeResponse([application]))
+      );
+
+      render();
+
+      expect(pageText()).toContain('profile@example.com');
+      expect(pageText()).toContain('Updated Main Street');
+      expect(pageText()).toContain('Profile Representative');
+      expect(component.canEditDraftDetails()).toBe(false);
+      expect(component.canEditRejectedDetails()).toBe(
+        status === 'rejected'
+      );
+
+      const editButton = fixture.nativeElement.querySelector(
+        '#edit-organization-details'
+      );
+
+      if (status === 'rejected') {
+        expect(editButton).not.toBeNull();
+      } else {
+        expect(editButton).toBeNull();
+      }
+    }
+  );
+
+  it('displays NGO operational profile details', () => {
+    const application = makeApplication('verified');
+
+    application.organization_details = {
+      organization_type: 'ngo',
+      name: application.name,
+      contact_email: 'ngo@example.com',
+      address_line: 'NGO Address',
+      city: 'Colombo',
+      representative_name: 'NGO Representative',
+      registration_authority: 'Test Authority',
+      operational_details: {
+        operating_area: 'Western Province',
+        distribution_area: 'Colombo',
+        operational_capability: 'Community distribution'
+      }
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([application]))
+    );
+
+    render();
+
+    expect(pageText()).toContain('Test Authority');
+    expect(pageText()).toContain('Western Province');
+    expect(pageText()).toContain('Community distribution');
+  });
+
+  it('supports legacy profiles with a missing representative', () => {
+    const application = makeApplication('verified');
+
+    application.organization_details = {
+      ...makeApplication('draft').draft_details!,
+      representative_name: null
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([application]))
+    );
+
+    render();
+
+    expect(component.application()).not.toBeNull();
+    expect(pageText()).toContain('demo@example.com');
+    expect(pageText()).toContain('Not provided');
+  });
+
+  it('rejects profile details with an inconsistent name', () => {
+    const application = makeApplication('verified');
+
+    application.organization_details = {
+      ...makeApplication('draft').draft_details!,
+      name: 'Different Organization'
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([application]))
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+    expect(component.errorMessage()).toContain(
+      'Invalid organization profile response'
+    );
+  });
+
+  it('rejects malformed organization profile details', () => {
+    const application = makeApplication('verified');
+
+    const malformed = {
+      ...application,
+      organization_details: {
+        ...makeApplication('draft').draft_details!,
+        address_line: 12345
+      }
+    } as unknown as OrganizationApplication;
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([malformed]))
+    );
+
+    render();
+
+    expect(component.application()).toBeNull();
+    expect(component.errorMessage()).toContain(
+      'Invalid organization profile response'
+    );
+  });
+
+  it('preserves draft details fallback for older responses', () => {
+    setApplicationStatus('draft');
+
+    render();
+
+    expect(pageText()).toContain('demo@example.com');
+    expect(component.canEditDraftDetails()).toBe(true);
+  });
 
   beforeEach(async () => {
     token.set('test-token');
@@ -1774,6 +1919,235 @@ describe('MEAL-86 Organization Profile', () => {
       status: 'draft'
     }
   };
+
+
+  function renderRejectedProfile(): void {
+    const application = makeApplication('rejected');
+
+    application.organization_details = {
+      ...makeApplication('draft').draft_details!
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([application]))
+    );
+
+    render();
+  }
+
+  const correctionResponse = {
+    data: {
+      application_id: 1,
+      organization_id: 1,
+      status: 'rejected' as const
+    }
+  };
+
+  it('allows editing a permitted rejected application', () => {
+    renderRejectedProfile();
+
+    expect(component.canEditDraftDetails()).toBe(false);
+    expect(component.canEditRejectedDetails()).toBe(true);
+
+    component.startDraftEditing();
+    fixture.detectChanges();
+
+    expect(component.editingDraft()).toBe(true);
+    expect(
+      fixture.nativeElement.querySelector(
+        'app-organization-edit-form'
+      )
+    ).not.toBeNull();
+  });
+
+  it('saves rejected details through the correction endpoint', () => {
+    renderRejectedProfile();
+
+    profileApiMock.updateRejected.mockReturnValue(
+      of(correctionResponse)
+    );
+
+    component.startDraftEditing();
+
+    const persisted = makeApplication('rejected');
+    persisted.name = draftUpdatePayload.name;
+    persisted.organization_details = {
+      ...draftUpdatePayload
+    };
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([persisted]))
+    );
+
+    component.saveDraftDetails(draftUpdatePayload);
+    fixture.detectChanges();
+
+    expect(profileApiMock.updateRejected)
+      .toHaveBeenCalledExactlyOnceWith(
+        1,
+        'test-token',
+        draftUpdatePayload
+      );
+
+    expect(profileApiMock.updateDraft).not.toHaveBeenCalled();
+    expect(profileApiMock.resubmitApplication).not.toHaveBeenCalled();
+    expect(component.application()?.status).toBe('rejected');
+    expect(pageText()).toContain('Updated Street');
+    expect(component.successMessage()).toContain('saved successfully');
+  });
+
+  it('blocks corrections when rejected editing permission is revoked', () => {
+    renderRejectedProfile();
+    component.startDraftEditing();
+
+    permissionsMock.canResubmitApplication.set(false);
+
+    component.saveDraftDetails(draftUpdatePayload);
+    fixture.detectChanges();
+
+    expect(profileApiMock.updateRejected).not.toHaveBeenCalled();
+    expect(component.editingDraft()).toBe(false);
+    expect(component.canEditRejectedDetails()).toBe(false);
+  });
+
+  it('blocks organization category changes for rejected applications', () => {
+    renderRejectedProfile();
+    component.startDraftEditing();
+
+    component.saveDraftDetails({
+      ...draftUpdatePayload,
+      business_subtype: 'bakery'
+    });
+
+    expect(profileApiMock.updateRejected).not.toHaveBeenCalled();
+    expect(component.editError()).toContain(
+      'Organization type cannot be changed'
+    );
+  });
+
+  it('rejects an unexpected correction response status', () => {
+    renderRejectedProfile();
+
+    profileApiMock.updateRejected.mockReturnValue(
+      of({
+        data: {
+          application_id: 1,
+          organization_id: 1,
+          status: 'pending_verification'
+        }
+      })
+    );
+
+    component.startDraftEditing();
+    component.saveDraftDetails(draftUpdatePayload);
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+    expect(component.errorMessage()).toContain('Unable to confirm');
+  });
+
+  it('prevents duplicate corrections and resubmission while saving', () => {
+    renderRejectedProfile();
+
+    const request = new Subject<typeof correctionResponse>();
+
+    profileApiMock.updateRejected.mockReturnValue(request);
+
+    component.startDraftEditing();
+    component.saveDraftDetails(draftUpdatePayload);
+    component.saveDraftDetails(draftUpdatePayload);
+    component.resubmitRejected();
+
+    expect(profileApiMock.updateRejected).toHaveBeenCalledTimes(1);
+    expect(profileApiMock.resubmitApplication).not.toHaveBeenCalled();
+
+    request.next(correctionResponse);
+    request.complete();
+  });
+
+  it('ignores correction responses from an expired session', () => {
+    renderRejectedProfile();
+
+    const request = new Subject<typeof correctionResponse>();
+
+    profileApiMock.updateRejected.mockReturnValue(request);
+
+    component.startDraftEditing();
+    component.saveDraftDetails(draftUpdatePayload);
+
+    token.set('different-session-token');
+    fixture.detectChanges();
+
+    request.next(correctionResponse);
+    request.complete();
+
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+  });
+
+
+  it.each(['draft', 'rejected'] as const)(
+    'displays and clears backend field errors for %s',
+    status => {
+      if (status === 'draft') {
+        render();
+      } else {
+        renderRejectedProfile();
+      }
+
+      const apiMock = status === 'draft'
+        ? profileApiMock.updateDraft
+        : profileApiMock.updateRejected;
+
+      apiMock.mockReturnValue(
+        throwError(() => new HttpErrorResponse({
+          status: 422,
+          error: {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Please correct the invalid request fields.',
+              fields: [{
+                field: 'business.contact_email',
+                message: 'Enter a valid contact email.',
+                code: 'invalid_email'
+              }]
+            }
+          }
+        }))
+      );
+
+      component.startDraftEditing();
+      fixture.detectChanges();
+
+      component.saveDraftDetails(draftUpdatePayload);
+      fixture.detectChanges();
+
+      const error = fixture.nativeElement.querySelector(
+        '#error-contact_email'
+      );
+
+      expect(error?.textContent).toContain(
+        'Enter a valid contact email.'
+      );
+
+      const input = fixture.nativeElement.querySelector(
+        '#edit-contact_email'
+      ) as HTMLInputElement;
+
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+
+      input.value = 'corrected@example.com';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(component.editFieldErrors()).toEqual([]);
+      expect(
+        fixture.nativeElement.querySelector('#error-contact_email')
+      ).toBeNull();
+    }
+  );
 
   it('allows editing an owned draft application', () => {
     render();

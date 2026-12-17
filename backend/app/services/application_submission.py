@@ -24,6 +24,7 @@ from app.db.models.user import User
 from app.schemas.organization_application import (
     ApplicationDocument,
     ApplicationDraft,
+    ApplicationCorrection,
     ApplicationRequest,
     ApplicationSubmitted,
     DocumentType,
@@ -127,6 +128,62 @@ def update_application_draft(
         raise
 
     return ApplicationDraft(application_id=application_id, organization_id=application_id)
+
+
+def update_rejected_application(
+    db: Session,
+    user_id: int,
+    application_id: int,
+    request: ApplicationRequest,
+) -> ApplicationCorrection:
+    try:
+        organization = lock_owned_application(
+            db,
+            user_id,
+            application_id,
+        )
+
+        applicant = require_applicant(db.get(User, user_id))
+        requested_type = application_type_for(applicant, request)
+
+        # Rejected applications must retain their original category.
+        if requested_type != organization.type:
+            raise ApplicantNotAllowedError
+
+        if (
+            organization.submitted_at is None
+            or organization.verification_status
+            != VerificationStatus.rejected
+        ):
+            raise ApplicationStateError(
+                "Only rejected applications can be corrected."
+            )
+
+        # Only fields accepted by the application request schema
+        # are writable. Preserve status, ownership and history.
+        for field, value in application_write_details(request).items():
+            setattr(organization, field, value)
+
+        organization.updated_at = datetime.now(timezone.utc)
+
+        db.commit()
+
+    except IntegrityError as exc:
+        db.rollback()
+
+        if is_registration_number_conflict(exc):
+            raise RegistrationNumberAlreadyExistsError from exc
+
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return ApplicationCorrection(
+        application_id=application_id,
+        organization_id=application_id,
+    )
 
 
 def current_documents(

@@ -8,6 +8,9 @@ import {
   signal
 } from '@angular/core';
 
+import { Observable } from 'rxjs';
+import { parseRegistrationApiError } from '../../auth/services/registration-api';
+
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActionPermissionsService } from
@@ -35,7 +38,10 @@ import {
 } from '../components/organization-edit-form/organization-edit-form';
 
 import type {
-  CreateApplicationRequest
+  CreateApplicationRequest,
+  CreateApplicationResponse,
+  RejectedApplicationResponse,
+  ApiFieldError
 } from '../../auth/services/registration-api';
 
 import {
@@ -72,6 +78,15 @@ export class Profile implements OnInit {
   readonly editingDraft = signal(false);
   readonly savingDraft = signal(false);
   readonly editError = signal('');
+  readonly editFieldErrors = signal<readonly ApiFieldError[]>([]);
+
+  clearEditFieldError(field: string): void {
+    this.editFieldErrors.update(errors =>
+      errors.filter(error =>
+        error.field.split('.').pop() !== field
+      )
+    );
+  }
 
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -79,6 +94,12 @@ export class Profile implements OnInit {
 
   readonly application =
     signal<OrganizationApplication | null>(null);
+
+  readonly profileDetails = computed(() =>
+    this.application()?.organization_details ??
+    this.application()?.draft_details ??
+    null
+  );
 
   // Verification document state
   readonly documentTypes = VERIFICATION_DOCUMENT_TYPES;
@@ -181,16 +202,18 @@ export class Profile implements OnInit {
         this.documentError.set('');
         this.editingDraft.set(false);
         this.editError.set('');
+        this.editFieldErrors.set([]);
       }
     });
 
     effect(() => {
       if (
         this.editingDraft() &&
-        !this.canEditDraftDetails()
+        !this.canEditOrganizationDetails()
       ) {
         this.editingDraft.set(false);
         this.editError.set('');
+        this.editFieldErrors.set([]);
       }
     });
   }
@@ -217,13 +240,50 @@ export class Profile implements OnInit {
       this.permissions.canSubmitApplication();
   });
 
+  readonly canEditRejectedDetails = computed(() => {
+    const application = this.application();
+    const organizationId =
+      this.profileSession.account()?.organizationId;
+
+    return !!application?.organization_details &&
+      application.status === 'rejected' &&
+      application.organization_id === organizationId &&
+      application.application_id === organizationId &&
+      this.permissions.canResubmitApplication();
+  });
+
+  readonly canEditOrganizationDetails = computed(() =>
+    this.canEditDraftDetails() ||
+    this.canEditRejectedDetails()
+  );
+
+  readonly editableDetails = computed(() => {
+    const application = this.application();
+
+    if (this.canEditDraftDetails()) {
+      return application?.draft_details ?? null;
+    }
+
+    if (this.canEditRejectedDetails()) {
+      const details = application?.organization_details;
+
+      return details ? {
+        ...details,
+        representative_name: details.representative_name ?? '',
+        business_subtype: details.business_subtype ?? undefined
+      } : null;
+    }
+
+    return null;
+  });
+
   startDraftEditing(): void {
     const token = this.profileSession.accessToken();
 
     if (
       !token ||
       !this.isCurrentSession(token) ||
-      !this.canEditDraftDetails() ||
+      !this.canEditOrganizationDetails() ||
       this.loading() ||
       this.isBusy()
     ) {
@@ -232,6 +292,7 @@ export class Profile implements OnInit {
 
     this.successMessage.set(null);
     this.editError.set('');
+    this.editFieldErrors.set([]);
     this.editingDraft.set(true);
   }
 
@@ -242,6 +303,7 @@ export class Profile implements OnInit {
 
     this.editingDraft.set(false);
     this.editError.set('');
+    this.editFieldErrors.set([]);
   }
 
   saveDraftDetails(request: CreateApplicationRequest): void {
@@ -252,7 +314,7 @@ export class Profile implements OnInit {
       !application ||
       !token ||
       !this.isCurrentSession(token) ||
-      !this.canEditDraftDetails() ||
+      !this.canEditOrganizationDetails() ||
       !this.editingDraft() ||
       this.savingDraft() ||
       this.loading() ||
@@ -262,7 +324,7 @@ export class Profile implements OnInit {
       return;
     }
 
-    const details = application.draft_details;
+    const details = this.editableDetails();
 
     if (
       !details ||
@@ -278,13 +340,28 @@ export class Profile implements OnInit {
 
     this.savingDraft.set(true);
     this.editError.set('');
+    this.editFieldErrors.set([]);
     this.successMessage.set(null);
 
-    this.profileApi.updateDraft(
-      application.application_id,
-      token,
-      request
-    )
+    const rejected = application.status === 'rejected';
+
+    const expectedStatus = rejected ? 'rejected' : 'draft';
+
+    const updateRequest: Observable<
+      CreateApplicationResponse | RejectedApplicationResponse
+    > = rejected
+      ? this.profileApi.updateRejected(
+          application.application_id,
+          token,
+          request
+        )
+      : this.profileApi.updateDraft(
+          application.application_id,
+          token,
+          request
+        );
+
+    updateRequest
     .pipe(takeUntilDestroyed(this.destroyRef))
     .subscribe({
       next: response => {
@@ -296,7 +373,7 @@ export class Profile implements OnInit {
         }
 
         if (
-          response?.data?.status !== 'draft' ||
+          response?.data?.status !== expectedStatus ||
           response?.data?.application_id !== application.application_id ||
           response?.data?.organization_id !== application.organization_id
         ) {
@@ -343,6 +420,14 @@ export class Profile implements OnInit {
             );
             return;
           }
+        }
+
+        if (
+          error instanceof HttpErrorResponse &&
+          error.status === 422
+        ) {
+          const parsed = parseRegistrationApiError(error.error);
+          this.editFieldErrors.set(parsed?.error.fields ?? []);
         }
 
         this.editError.set(

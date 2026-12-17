@@ -20,24 +20,17 @@
             [formControlName]="field.key"
             [required]="field.required || false"
             [attr.maxlength]="field.maxLength"
-            [attr.aria-invalid]="
-              form.controls[field.key].touched &&
-              form.controls[field.key].invalid
-                ? 'true' : null
-            "
+            [attr.max]="field.type === 'date' ? today : null"
+            (input)="fieldChanged.emit(field.key)"
+            [attr.aria-invalid]="fieldError(field) ? 'true' : null"
             [attr.aria-describedby]="
-              form.controls[field.key].touched &&
-              form.controls[field.key].invalid
-                ? 'error-' + field.key : null
+              fieldError(field) ? 'error-' + field.key : null
             "
           />
 
-          @if (
-            form.controls[field.key].touched &&
-            form.controls[field.key].invalid
-          ) {
+          @if (fieldError(field); as message) {
             <p class="field-error" [id]="'error-' + field.key">
-              Enter a valid {{ field.label.toLowerCase() }}.
+              {{ message }}
             </p>
           }
         </div>
