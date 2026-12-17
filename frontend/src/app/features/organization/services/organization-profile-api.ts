@@ -5,7 +5,8 @@ import { Observable } from 'rxjs';
 import {
   RegistrationApi,
   CreateApplicationRequest,
-  CreateApplicationResponse
+  CreateApplicationResponse,
+  RejectedApplicationResponse
 } from '../../auth/services/registration-api';
 
 import {
@@ -49,6 +50,18 @@ export class OrganizationProfileApi {
     request: CreateApplicationRequest
   ): Observable<CreateApplicationResponse> {
     return this.registrationApi.updateApplicationDraft(
+      applicationId,
+      request,
+      accessToken
+    );
+  }
+
+  updateRejected(
+    applicationId: number,
+    accessToken: string,
+    request: CreateApplicationRequest
+  ): Observable<RejectedApplicationResponse> {
+    return this.registrationApi.updateRejectedApplication(
       applicationId,
       request,
       accessToken

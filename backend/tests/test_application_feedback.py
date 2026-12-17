@@ -1,19 +1,30 @@
 
-from types import SimpleNamespace
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
 
 from app.api.organization_application import application_summary
-from app.db.models.organization import VerificationStatus
+from app.db.models.organization import (
+    Organization,
+    OrganizationType,
+    VerificationStatus,
+)
 
 
 def create_organization(status):
-    return SimpleNamespace(
+    return Organization(
         organization_id=10,
         name="Test Restaurant",
+        type=OrganizationType.restaurant,
+        registration_number="REG-TEST-001",
+        contact_email="restaurant@example.com",
+        contact_phone="0771234567",
+        address_line="Test Address",
+        city="Colombo",
+        representative_name="Test Representative",
         verification_status=status,
-        submitted_at="2026-11-23",
+        submitted_at=datetime.now(timezone.utc),
     )
 
 

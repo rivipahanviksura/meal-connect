@@ -602,6 +602,9 @@ def test_draft_update_preserves_application_membership_and_evidence(db, applicat
     assert own.status_code == 200, own.text
     details = own.json()["data"][0]
     assert details["draft_details"]["address_line"] == revised["address_line"]
+    assert details["organization_details"] is not None
+    assert details["organization_details"]["address_line"] == revised["address_line"]
+    assert details["organization_details"]["contact_email"] == revised["contact_email"]
     assert [row["document_id"] for row in details["documents"]] == [document.document_id]
 
     if kind == "restaurant":
@@ -621,6 +624,31 @@ def test_draft_update_preserves_application_membership_and_evidence(db, applicat
     assert submitted.status_code == 200, submitted.text
     assert submitted.json()["data"]["status"] == "pending_verification"
     assert get_submission_records(db, application_id)[0].snapshot["details"]["address_line"] == revised["address_line"]
+
+    # Profile details remain available after submission.
+    pending = client.get(
+        f"{collection}/me",
+        headers=headers(owner),
+    )
+    assert pending.status_code == 200, pending.text
+
+    pending_details = pending.json()["data"][0]
+
+    assert pending_details["status"] == "pending_verification"
+    assert pending_details["draft_details"] is None
+    assert pending_details["organization_details"]["address_line"] == revised["address_line"]
+    assert pending_details["organization_details"]["contact_email"] == revised["contact_email"]
+
+    # Another applicant must not receive the owner's profile.
+    other_applicant = create_applicant(db, role)
+
+    other_response = client.get(
+        f"{collection}/me",
+        headers=headers(other_applicant),
+    )
+
+    assert other_response.status_code == 200
+    assert other_response.json()["data"] == []
     membership = db.scalar(select(OrganizationMembership).where(OrganizationMembership.user_id == owner))
     assert membership.member_status == MemberStatus.invited
     locked = client.put(application_url, json=revised, headers=headers(owner))
@@ -686,3 +714,219 @@ def test_draft_update_duplicate_registration_rolls_back(db, application_http):
     assert retry.status_code == 200, retry.text
     db.expire_all()
     assert original.name == revised["name"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "role"),
+    [
+        ("restaurant", UserRole.business_staff),
+        ("bakery", UserRole.business_staff),
+        ("ngo", UserRole.ngo_staff),
+    ],
+)
+def test_rejected_application_field_corrections(
+    db,
+    application_http,
+    kind,
+    role,
+):
+    client, headers = application_http
+
+    owner = create_applicant(db, role)
+    original = make_application(kind)
+
+    draft = create_application_draft(
+        db,
+        owner,
+        original,
+    )
+
+    application_id = draft.application_id
+    collection = "/api/v1/organization-applications"
+    url = f"{collection}/{application_id}"
+    correction_url = f"{url}/corrections"
+
+    revised = original.model_dump(mode="json")
+    revised["address_line"] = "Corrected registration address"
+
+    # The corrections endpoint must reject draft applications.
+    response = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(owner),
+    )
+    assert response.status_code == 409, response.text
+
+    first_document = upload_test_evidence(
+        db,
+        owner,
+        application_id,
+        FIRST_EVIDENCE,
+    )
+
+    if kind != "ngo":
+        for document_type in (
+            "food_premises_certificate",
+            "trade_licence",
+        ):
+            uploaded = client.post(
+                f"{url}/documents",
+                headers=headers(owner),
+                data={"document_type": document_type},
+                files={
+                    "file": (
+                        "certificate.pdf",
+                        FIRST_EVIDENCE,
+                        "application/pdf",
+                    )
+                },
+            )
+            assert uploaded.status_code == 201, uploaded.text
+
+    submitted = client.post(
+        f"{url}/submit",
+        headers=headers(owner),
+    )
+    assert submitted.status_code == 200, submitted.text
+
+    # Pending applications must remain read-only.
+    pending = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(owner),
+    )
+    assert pending.status_code == 409, pending.text
+
+    # Prepare a rejected application for correction testing.
+    organization = db.get(Organization, application_id)
+    organization.verification_status = VerificationStatus.rejected
+    organization.verified_by_user_id = owner
+    organization.verified_at = datetime.now(timezone.utc)
+    db.commit()
+
+    previous = get_submission_records(db, application_id)
+
+    assert len(previous) == 1
+
+    original_snapshot = previous[0].snapshot
+    submitted_at = organization.submitted_at
+
+    # Another applicant must not edit this organization.
+    other = create_applicant(db, role)
+
+    forbidden = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(other),
+    )
+    assert forbidden.status_code == 404, forbidden.text
+
+    # Privileged fields cannot be supplied by an applicant.
+    privileged = client.put(
+        correction_url,
+        json={
+            **revised,
+            "verification_status": "approved",
+        },
+        headers=headers(owner),
+    )
+    assert privileged.status_code == 422, privileged.text
+
+    # Applicants cannot switch restaurant/bakery category.
+    if kind != "ngo":
+        different_type = {
+            **revised,
+            "business_subtype": (
+                "bakery" if kind == "restaurant"
+                else "restaurant"
+            ),
+        }
+
+        blocked = client.put(
+            correction_url,
+            json=different_type,
+            headers=headers(owner),
+        )
+        assert blocked.status_code == 403, blocked.text
+
+    # Save a permitted field correction.
+    corrected = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(owner),
+    )
+
+    assert corrected.status_code == 200, corrected.text
+
+    assert corrected.json()["data"] == {
+        "application_id": application_id,
+        "organization_id": application_id,
+        "status": "rejected",
+    }
+
+    db.expire_all()
+    organization = db.get(Organization, application_id)
+
+    assert organization.address_line == revised["address_line"]
+    assert organization.submitted_at == submitted_at
+    assert organization.verification_status == VerificationStatus.rejected
+
+    # Persisted profile details reflect the correction.
+    profile = client.get(
+        f"{collection}/me",
+        headers=headers(owner),
+    )
+
+    assert profile.status_code == 200, profile.text
+
+    data = profile.json()["data"][0]
+
+    assert data["status"] == "rejected"
+    assert data["draft_details"] is None
+    assert data["organization_details"]["address_line"] == revised["address_line"]
+
+    # The original submission snapshot must remain unchanged.
+    records = get_submission_records(db, application_id)
+
+    assert len(records) == 1
+    assert records[0].snapshot == original_snapshot
+
+    # Option A: Field edits alone must not enable resubmission.
+    resubmit = client.post(
+        f"{url}/resubmit",
+        headers=headers(owner),
+    )
+
+    assert resubmit.status_code == 422, resubmit.text
+
+    # Upload corrected evidence before resubmission.
+    corrected_document = upload_test_evidence(
+        db,
+        owner,
+        application_id,
+        CORRECTED_EVIDENCE,
+    )
+
+    resubmit = client.post(
+        f"{url}/resubmit",
+        headers=headers(owner),
+    )
+
+    assert resubmit.status_code == 200, resubmit.text
+    assert resubmit.json()["data"]["status"] == "pending_verification"
+
+    records = get_submission_records(db, application_id)
+
+    assert len(records) == 2
+    assert records[0].snapshot == original_snapshot
+
+    assert records[1].snapshot["details"]["address_line"] == revised["address_line"]
+
+    assert records[1].snapshot["document_ids"]["registration_certificate"] == (
+        corrected_document.document_id
+    )
+
+    assert db.get(
+        OrganizationDocumentContent,
+        first_document.document_id,
+    ).content == FIRST_EVIDENCE
