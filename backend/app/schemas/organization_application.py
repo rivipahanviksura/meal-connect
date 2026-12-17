@@ -111,6 +111,16 @@ class ApplicationDraft(BaseModel):
     status: Literal["draft"] = "draft"
 
 
+class ApplicationCorrection(BaseModel):
+    application_id: int
+    organization_id: int
+    status: Literal["rejected"] = "rejected"
+
+
+class ApplicationCorrectionResponse(BaseModel):
+    data: ApplicationCorrection
+
+
 class ApplicationDraftResponse(BaseModel):
     data: ApplicationDraft
 
@@ -133,6 +143,26 @@ class ApplicationDocumentMetadata(BaseModel):
     file_size_bytes: int
 
 
+class OrganizationProfileDetails(BaseModel):
+    organization_type: Literal["business", "ngo"]
+    business_subtype: Literal["restaurant", "bakery"] | None = None
+
+    name: str
+    registration_number: str | None = None
+    contact_email: str
+    contact_phone: str | None = None
+    address_line: str
+    city: str
+    district: str | None = None
+    representative_name: str | None = None
+    representative_designation: str | None = None
+
+    pickup_location: str | None = None
+    registration_authority: str | None = None
+    registration_date: date | None = None
+    operational_details: dict[str, str | None] | None = None
+
+
 class ApplicationSummary(BaseModel):
     application_id: int
     organization_id: int
@@ -146,6 +176,7 @@ class ApplicationSummary(BaseModel):
     ]
     review_note: str | None = None
     draft_details: ApplicationRequest | None = None
+    organization_details: OrganizationProfileDetails | None = None
     documents: list[ApplicationDocumentMetadata] = Field(default_factory=list)
 
 

@@ -100,6 +100,7 @@ def test_edit_success_preserves_unset_fields():
         7,
         10,
         DonationUpdate(title="New title"),
+        changed_by_user_id=5,
     )
 
     assert updated.title == "New title"
@@ -117,6 +118,7 @@ def test_non_owner_returns_404_and_rolls_back():
             7,
             999,
             DonationUpdate(title="No"),
+            changed_by_user_id=5,
         )
 
     assert exc.value.status_code == 404
@@ -133,6 +135,7 @@ def test_cannot_change_location_after_pending_request():
             7,
             10,
             DonationUpdate(pickup_city="Galle"),
+            changed_by_user_id=5,
         )
 
     assert exc.value.status_code == 409
@@ -151,6 +154,7 @@ def test_cannot_change_quantity_after_allocation():
             DonationUpdate(
                 total_quantity=Decimal("60")
             ),
+            changed_by_user_id=5,
         )
 
     assert exc.value.status_code == 409
@@ -172,6 +176,7 @@ def test_cross_field_timestamp_order_checked_in_utc():
                     - timedelta(minutes=1)
                 )
             ),
+            changed_by_user_id=5,
         )
 
     assert exc.value.status_code == 409

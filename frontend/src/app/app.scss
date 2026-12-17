@@ -116,3 +116,14 @@ app-sidebar {
   background-color: #fef2f2;
   color: #991b1b;
 }
+/* Wider layout for authenticated dashboards on large screens */
+@media (min-width: 1025px) {
+  .app-content.dashboard-layout {
+    max-width: none;
+  }
+
+  .dashboard-layout .app-main {
+    max-width: none;
+    margin: 0;
+  }
+}

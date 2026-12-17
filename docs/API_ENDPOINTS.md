@@ -149,17 +149,19 @@ Target successful login **shape** (illustrative data):
 
 The **user-facing registration is one wizard** (choose Restaurant or NGO → account-holder details → organization details → documents → review/submit). The **backend uses multiple durable operations** to support retries and secure storage. `account_type` is a validated public applicant category; only the backend maps it to `users.role`. `organization_type`/business subtype must match that category. Never submit `role`, `account_status`, `verification_status` or `membership_role` as client-controlled access fields.
 
-#### 4.3.1 Self-service organization application — new routes (all Planned)
+#### 4.3.1 Self-service organization application routes
 
 | Method | Path | Access | Payload | Target behavior |
 |---|---|---|---|---|
 | `POST` | `/organization-applications` | Authenticated, non-admin applicant | JSON: `organization_type` (`business` or `ngo`), business subtype (`restaurant` or `bakery`) if needed; category must match the authenticated account type; `name`, `registration_number?`, `contact_email`, `contact_phone?`, `address_line`, `city`, `district?`, `representative_name`, `representative_designation?`; Business: `pickup_location?`; NGO: `registration_authority?`, `registration_date?` (YYYY-MM-DD, no future dates), `operational_details?` with `operating_area?`, `distribution_area?`, and `operational_capability?` | `201` `{data:{application_id,organization_id,status:"draft"}}` where `application_id = organization_id`; create draft organization + owning membership, **no privileged organization access** until approved |
-| `GET` | `/organization-applications/me` | Applicant | — | `200` own application only for MVP (list response shape retained for API compatibility); safe status/details; pagination |
+| `PUT` | `/organization-applications/{application_id}` | Owning applicant with a draft | Same JSON as creation. Send the complete draft profile, including optional fields to retain. | `200` draft with the same application and organization IDs. Existing membership and uploaded evidence are preserved. Only unsubmitted drafts can be updated. |
+| `PUT` | `/organization-applications/{application_id}/corrections` | Owning applicant with a rejected application | Complete application profile; organization category and privileged fields cannot change | `200` `{data:{application_id,organization_id,status:"rejected"}}`; preserves ownership, previous submissions and document evidence |
+| `GET` | `/organization-applications/me` | Applicant | — | `200` own application only; includes `organization_details`, verification status, document metadata and pagination. Existing `draft_details` remains available for drafts. |
 | `GET` | `/organization-applications/{application_id}` | Applicant or admin | — | `200` own application including document metadata and current review outcome; not public |
 | `POST` | `/organization-applications/{application_id}/documents` | Owning applicant with draft/rejected application | `multipart/form-data` with `file` and `document_type` | `201` document metadata; private binary storage and server-generated file identifier |
 | `DELETE` | `/organization-applications/{application_id}/documents/{document_id}` | Owning applicant in editable state | — | `200` removal or revocation of uploaded draft; no changing submitted evidence in place |
 | `POST` | `/organization-applications/{application_id}/submit` | Owning applicant | `{}` | `200` `pending_verification`; required documents present; freeze submission snapshot |
-| `POST` | `/organization-applications/{application_id}/resubmit` | Owning applicant after rejection | Optional corrected application fields through separate update if implemented; existing corrected documents | `200` pending verification; preserve previous decision/audit trail |
+| `POST` | `/organization-applications/{application_id}/resubmit` | Owning applicant after rejection | Corrected fields through the corrections endpoint when needed; corrected verification evidence remains mandatory | `200` pending verification; preserve previous decision/audit trail |
 | `GET` | `/admin/organization-applications` | Admin | `status?`, pagination | `200` paginated review queue, no public document URLs |
 | `GET` | `/admin/organization-applications/{application_id}/documents/{document_id}` | Admin | — | `200` authenticated document streaming, restrictive headers, no public/static URL |
 | `POST` | `/admin/organization-applications/{application_id}/decision` | Admin | `decision: approved|rejected`, `review_note` (required when rejected) | `200` approval/rejection result; update verification/history and organization-membership authorization **transactionally**; never elevate role from a client field |
@@ -208,8 +210,8 @@ The registration wizard collects the applicable business or NGO fields above. Th
 
 | Method | Path | Access | Request | Success / rules |
 |---|---|---|---|---|
-| `GET` | `/donations` | Approved NGO or other specifically authorized actor | `city?`, `category?`, `status?`, `min_quantity?`, `available_before?`, `sort?`, `page?`, `page_size?` | `200`; paginated; exclude expired/cancelled from discovery by default |
-| `GET` | `/donations/{donation_id}` | Approved NGO or owning Restaurant (scope enforced) | — | `200`; detail including computed `remaining_quantity` |
+| `GET` | `/donations` | Approved NGO or other specifically authorized actor | `city?`, `category?`, `status?`, `min_quantity?`, `available_before?`, `pickup_deadline_before?`, `sort?`, `page?`, `page_size?` | `200`; paginated; exclude expired/cancelled from discovery by default |
+| `GET` | `/donations/{donation_id}` | Approved NGO or owning Restaurant (scope enforced) | — | `200`; detail including computed `remaining_quantity`, permitted donor `organization` summary (organization_id, name, type), and `owner_actions`. Private organization details are not exposed. |
 | `POST` | `/donations` | Approved business member | See donation creation body below | `201`; `allocated_quantity = 0` server-side |
 | `PATCH` | `/donations/{donation_id}` | Owning approved business | Allowed editable fields only | `200`; quantities/deadlines change only if no approved allocation |
 | `POST` | `/donations/{donation_id}/publish` | Owning approved business | `{}` | `200`; validate completeness; set `available` |
@@ -255,6 +257,12 @@ GET /api/v1/donations?city=Colombo&category=prepared_meal&min_quantity=5&sort=pi
 Permitted sort keys: `pickup_deadline`, `-pickup_deadline`, `created_at`, `-created_at`. `min_quantity` refers to **remaining** stock. Invalid filters, sort keys or pagination should yield `422`.
 
 The verified NGO browse endpoint returns listings from approved restaurants and bakeries. Its results and pagination totals exclude listings from suspended publishers. `available_before` is an inclusive upper bound on `available_from` and applies within the current availability window.
+
+**MEAL-105 / MEAL-224 approved additive filter:** `pickup_deadline_before` accepts a timezone-aware ISO 8601 timestamp and includes donations whose `pickup_deadline` is at or before that instant. All supplied filters combine using logical AND; the same predicates apply to listing items and pagination totals. `available_before` continues to filter `available_from`. Both timestamp cutoffs and the discovery clock are compared as UTC instants. Already expired or otherwise non-requestable donations remain excluded.
+
+Both cutoff fields must be convertible to a representable Python UTC datetime (years 1–9999). Invalid cutoff timestamps return `422 VALIDATION_ERROR` with the affected field(s) in `error.fields`, before any database query. This cutoff pre-validation runs before DB-backed authorization; valid requests still require an authorized, verified NGO. This filter is an approved backward-compatible extension to the MEAL-62 API contract.
+
+Example: `GET /api/v1/donations?city=Colombo&category=prepared_meal&min_quantity=5&pickup_deadline_before=2026-12-01T18%3A00%3A00%2B05%3A30`
 
 ### 4.5 NGO requests and business approval
 
@@ -480,3 +488,39 @@ API documentation (when FastAPI is running): `http://127.0.0.1:8000/docs` and `h
 - **MEAL-213 database schema:** checked-in SQLAlchemy models, revision `66af9d4181e5`, and `docs/ER_DIAGRAM.md` are authoritative for implemented DB columns/constraints; MEAL-6 supplies historical design context.
 
 **Change control:** MEAL-80 refinements are approved by the team leader; this revised document must still be synchronized with MEAL-62 v1.6, MEAL-74 schemas, and reviewed by the team before it is a fully synchronized implementation contract. Any agreed route, payload or error-format change must update this document, canonical MEAL-62 v1.6, FastAPI schemas/OpenAPI, Angular service types and QA cases together. Keep status labels honest: a documented planned route is not a working endpoint.
+
+---
+
+
+## MEAL-143 — Admin Overview and Record Lists
+
+**Implementation status:** Implemented and locally tested on
+`feature/MEAL-143-admin-overview-record-lists`; pending review
+and integration into `develop`.
+
+| Method | Path | Access |
+|---|---|---|
+| GET | `/admin/overview` | Active Admin |
+| GET | `/admin/users` | Active Admin |
+| GET | `/admin/organizations` | Active Admin |
+| GET | `/admin/donations` | Active Admin |
+| GET | `/admin/requests` | Active Admin |
+
+These endpoints provide read-only dashboard statistics and
+paginated administrative records.
+
+The user listing endpoint supports case-insensitive search,
+role filtering, account status filtering, and pagination.
+
+Password hashes and phone numbers are excluded from user
+record responses.
+
+For request parameters, response schemas, pagination,
+authorization rules, frontend integration guidance,
+test coverage, and known limitations, refer to:
+
+[MEAL-143 Admin API Integration Guide](./MEAL-143_ADMIN_API_GUIDE.md)
+
+Account activation and moderation remain within MEAL-144.
+The account listing contract must be coordinated with MEAL-144
+during integration to avoid redundant frontend dependencies.

@@ -1,0 +1,68 @@
+﻿<section
+  class="food-safety"
+  [class.compact]="context() === 'listing'"
+  aria-label="Food safety information"
+>
+  <h2 class="safety-heading">
+    Food safety information
+  </h2>
+
+  @if (isCreation()) {
+    <div class="safety-guidance">
+      <h3>Storage instructions</h3>
+      <p>
+        Describe known storage, refrigeration,
+        transport and handling requirements.
+      </p>
+
+      <h3>Allergen information</h3>
+      <p>
+        Provide known allergens and possible
+        cross-contact information. Do not guess
+        if the information is unknown.
+      </p>
+    </div>
+  } @else {
+    <dl class="safety-details">
+      <div class="safety-field">
+        <dt>Storage instructions</dt>
+        <dd>{{ storageText() }}</dd>
+      </div>
+
+      <div class="safety-field">
+        <dt>Allergen information</dt>
+        <dd>{{ allergenText() }}</dd>
+      </div>
+    </dl>
+  }
+
+  <aside class="safety-notice" aria-label="Food safety notice">
+    <strong>Food safety notice</strong>
+
+    @if (isCreation()) {
+      <p>
+        Donate only food that is safe to distribute.
+        Follow proper food-handling and storage practices.
+        Provide accurate information and appropriate
+        storage and handling instructions.
+        Missing allergen information does not mean
+        allergen-free.
+      </p>
+    } @else {
+      <p>
+        Check food condition, storage requirements,
+        allergen information and the pickup deadline
+        before requesting or distributing donations.
+        Missing allergen information does not mean
+        allergen-free.
+        Do not accept food if its safety cannot
+        be established.
+      </p>
+    }
+
+    <p class="safety-disclaimer">
+      Meal Connect does not inspect, certify,
+      or guarantee food safety.
+    </p>
+  </aside>
+</section>

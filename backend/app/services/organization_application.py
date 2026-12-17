@@ -47,6 +47,29 @@ def require_applicant(user: User | None) -> User:
     return user
 
 
+def application_type_for(applicant: User, request: ApplicationRequest) -> OrganizationType:
+    if isinstance(request, BusinessApplication):
+        if applicant.role != UserRole.business_staff:
+            raise ApplicantNotAllowedError
+        return OrganizationType(request.business_subtype)
+
+    if applicant.role != UserRole.ngo_staff:
+        raise ApplicantNotAllowedError
+    return OrganizationType.ngo
+
+
+def application_write_details(request: ApplicationRequest) -> dict:
+    return request.model_dump(exclude={"organization_type", "business_subtype"})
+
+
+def is_registration_number_conflict(exc: IntegrityError) -> bool:
+    constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+    return constraint in {
+        "organizations_registration_number_key",
+        "uq_organizations_registration_identity",
+    }
+
+
 def create_application_draft(
     db: Session,
     authenticated_user_id: int,
@@ -65,17 +88,7 @@ def create_application_draft(
             )
         )
 
-        if isinstance(request, BusinessApplication):
-            expected_role = UserRole.business_staff
-            organization_type = OrganizationType(
-                request.business_subtype
-            )
-        else:
-            expected_role = UserRole.ngo_staff
-            organization_type = OrganizationType.ngo
-
-        if applicant.role != expected_role:
-            raise ApplicantNotAllowedError
+        organization_type = application_type_for(applicant, request)
 
         membership_exists = db.scalar(
             select(OrganizationMembership.membership_id)
@@ -89,12 +102,7 @@ def create_application_draft(
             raise ApplicationAlreadyExistsError
 
         organization = Organization(
-            **request.model_dump(
-                exclude={
-                    "organization_type",
-                    "business_subtype",
-                }
-            ),
+            **application_write_details(request),
             type=organization_type,
             verification_status=VerificationStatus.pending,
         )
@@ -123,10 +131,7 @@ def create_application_draft(
             None,
         )
 
-        if constraint_name in {
-            "organizations_registration_number_key",
-            "uq_organizations_registration_identity",
-        }:
+        if is_registration_number_conflict(exc):
             raise RegistrationNumberAlreadyExistsError from exc
 
         if constraint_name == "uq_membership_single_org_per_user":

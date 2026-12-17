@@ -11,11 +11,13 @@ from pydantic import (
     Field,
     computed_field,
     field_serializer,
+    field_validator,
     model_validator,
 )
 
 from app.core.timezone import to_utc
 from app.db.models.donation import DonationStatus
+from app.db.models.organization import OrganizationType
 from app.schemas.common import DatabaseText
 
 
@@ -91,6 +93,12 @@ class DonationUpdate(BaseModel):
     pickup_city: DatabaseText | None = None
 
 
+class DonationPublish(BaseModel):
+    """Publish accepts no client-supplied changes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class DonationCancellation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -135,6 +143,9 @@ class DonationResponse(BaseModel):
 POSTGRES_MAX_OFFSET = (2**63) - 1
 
 
+BrowseCutoff = Annotated[AwareDatetime, BeforeValidator(parse_donation_timestamp)]
+
+
 class DonationBrowseQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -159,7 +170,9 @@ class DonationBrowseQuery(BaseModel):
         decimal_places=2,
     )
 
-    available_before: DonationTimestamp | None = None
+    available_before: BrowseCutoff | None = None
+    # Inclusive upper bound on the collection deadline (not availability start).
+    pickup_deadline_before: BrowseCutoff | None = None
 
     sort: Literal[
         "pickup_deadline",
@@ -170,6 +183,18 @@ class DonationBrowseQuery(BaseModel):
 
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
+
+    @field_validator("available_before", "pickup_deadline_before")
+    @classmethod
+    def validate_cutoff_utc_range(cls, value: datetime | None) -> datetime | None:
+        if value is not None:
+            try:
+                value.astimezone(timezone.utc)
+            except (OverflowError, ValueError) as exc:
+                raise ValueError(
+                    "Timestamp is outside the supported UTC datetime range."
+                ) from exc
+        return value
 
     @model_validator(mode="after")
     def validate_pagination_offset(self) -> Self:
@@ -290,5 +315,22 @@ class DonationDetailData(BaseModel):
         return value.astimezone(timezone.utc)
 
 
+class DonationOwnerActions(BaseModel):
+    can_edit: bool = False
+    can_cancel: bool = False
+
+
+class DonationOrganizationSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    organization_id: int
+    name: str
+    type: OrganizationType
+
+
 class DonationDetailResponse(BaseModel):
     data: DonationDetailData
+    organization: DonationOrganizationSummary
+    owner_actions: DonationOwnerActions = Field(
+        default_factory=DonationOwnerActions
+    )

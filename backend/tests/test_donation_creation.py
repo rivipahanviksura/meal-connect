@@ -333,3 +333,59 @@ def test_edit_validates_against_the_existing_donation(client, changes, field):
     assert field in {entry["field"] for entry in error["fields"]}
     db.rollback.assert_called_once()
     db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("payload", [{"status": "available"}, {"allocated_quantity": 1}, [], "draft"])
+def test_publish_rejects_unexpected_body(client, monkeypatch, payload):
+    db = MagicMock()
+    publish = MagicMock()
+    monkeypatch.setattr(donations_api, "publish_donation", publish)
+    app.dependency_overrides[get_active_user] = create_user
+    app.dependency_overrides[get_current_organization] = create_organization
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = client.post("/api/v1/donations/100/publish", json=payload)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    publish.assert_not_called()
+    db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"json": {}}])
+def test_publish_preserves_empty_requests(client, monkeypatch, kwargs):
+    item = create_donation()
+    item.status = DonationStatus.available
+    publish = MagicMock(return_value=item)
+    monkeypatch.setattr(donations_api, "publish_donation", publish)
+    app.dependency_overrides[get_active_user] = create_user
+    app.dependency_overrides[get_current_organization] = create_organization
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = client.post("/api/v1/donations/100/publish", **kwargs)
+    assert response.status_code == 200
+    publish.assert_called_once()
+
+
+@pytest.mark.parametrize("dependencies", [(23,), (None, 9)], ids=["request", "pickup"])
+@pytest.mark.parametrize("changes", [
+    {"total_quantity": "30.50"},
+    {"pickup_city": "Kandy"},
+    {"pickup_address": "New location"},
+    {"quantity_unit": "boxes"},
+    {"pickup_deadline": "2030-01-01T15:00:00Z"},
+    {"available_from": "2026-11-15T05:00:00Z"},
+    {"prepared_at": "2026-11-15T03:15:00Z"},
+])
+def test_patch_protects_existing_commitments(client, dependencies, changes):
+    db = MagicMock()
+    item = create_donation()
+    db.scalar.side_effect = [item, *dependencies]
+    app.dependency_overrides[get_active_user] = create_user
+    app.dependency_overrides[get_current_organization] = create_organization
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = client.patch("/api/v1/donations/100", json=changes)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
+    db.rollback.assert_called_once()
+    db.commit.assert_not_called()

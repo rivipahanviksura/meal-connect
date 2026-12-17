@@ -185,3 +185,203 @@
     padding: var(--mc-space-2) var(--mc-space-3);
   }
 }
+
+/* Keep restaurant donation status badges on one line */
+.restaurant-donation-table .mc-status {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  min-width: max-content;
+}
+
+/* Keep donation category on a single line */
+
+.restaurant-donation-table th:nth-child(2),
+.restaurant-donation-table td:nth-child(2) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* Light green donation table action buttons */
+
+.restaurant-donation-table tbody td:last-child > a,
+.restaurant-donation-table tbody td:last-child > a:visited {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: max-content;
+  min-height: 28px;
+  padding: 4px 12px;
+  background-color: #dcfce7;
+  color: #14532d;
+  border: 1px solid #86efac;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  transition: background-color 150ms ease;
+}
+
+.restaurant-donation-table tbody td:last-child > a:hover {
+  background-color: #bbf7d0;
+  border-color: #4ade80;
+  color: #14532d;
+}
+
+.restaurant-donation-table tbody td:last-child > a:focus-visible {
+  outline: 3px solid var(--mc-focus-color);
+  outline-offset: 3px;
+}
+
+/* Keep pickup deadline on a single line */
+
+.restaurant-donation-table th:nth-child(5),
+.restaurant-donation-table td:nth-child(5) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+
+/* Recent donations dashboard visual improvements */
+
+/* Donation Records title */
+
+app-restaurant-dashboard .mc-table caption {
+  padding: 12px;
+  background-color: #f0fdf4;
+  color: #166534;
+  border-radius: 8px 8px 0 0;
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: center;
+  text-transform: capitalize;
+}
+
+/* Center only the table header row */
+
+app-restaurant-dashboard .mc-table thead th {
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* Keep Donation heading on one line */
+
+app-restaurant-dashboard .mc-table thead th:first-child {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* View all donations button */
+
+app-restaurant-dashboard section[aria-labelledby="recent-heading"] .dashboard-header > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  background-color: #dcfce7;
+  color: #14532d;
+  border: 1px solid #86efac;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 150ms ease;
+}
+
+app-restaurant-dashboard section[aria-labelledby="recent-heading"] .dashboard-header > a::after {
+  content: "→";
+}
+
+app-restaurant-dashboard section[aria-labelledby="recent-heading"] .dashboard-header > a:hover {
+  background-color: #bbf7d0;
+  color: #14532d;
+}
+
+app-restaurant-dashboard section[aria-labelledby="recent-heading"] .dashboard-header > a:focus-visible {
+  outline: 3px solid var(--mc-focus-color);
+  outline-offset: 3px;
+}
+
+/* Center donation quantity column */
+
+.restaurant-donation-table th:nth-child(3),
+.restaurant-donation-table td:nth-child(3) {
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* Center donation name column */
+
+.restaurant-donation-table th:first-child,
+.restaurant-donation-table td:first-child {
+  text-align: center;
+  vertical-align: middle;
+}
+
+.restaurant-donation-table thead th:first-child {
+  white-space: nowrap;
+}
+
+/* Center My Donations table headings */
+
+app-my-donations .mc-table thead th {
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* Center donation status column */
+
+.restaurant-donation-table th:nth-child(4),
+.restaurant-donation-table td:nth-child(4) {
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* Highlight cancelled donations */
+
+.restaurant-donation-table .mc-status--cancelled {
+  background-color: #b91c1c;
+  color: #ffffff;
+  border-color: #991b1b;
+  font-weight: 700;
+}
+
+/* Match dashboard table with My Donations alignment */
+
+/* Center all table headings */
+
+app-restaurant-dashboard .mc-table thead th {
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* Center Donation, Quantity and Status data */
+
+app-restaurant-dashboard .mc-table tbody th:first-child,
+app-restaurant-dashboard .mc-table tbody td:nth-child(3),
+app-restaurant-dashboard .mc-table tbody td:nth-child(4) {
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* Distinguish cancelled donations */
+
+app-restaurant-dashboard .mc-table .mc-status--cancelled {
+  background-color: #b91c1c;
+  color: #ffffff;
+  border-color: #991b1b;
+  font-weight: 700;
+}
