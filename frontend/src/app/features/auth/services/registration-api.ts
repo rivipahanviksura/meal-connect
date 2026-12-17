@@ -232,14 +232,26 @@ export class RegistrationApi {
     );
   }
   submitApplication(applicationId: number, accessToken: string) {
-    return this.api.post<{ data: { status: 'pending_verification' } }>(
+    return this.api.post<{
+      data: {
+        application_id: number;
+        organization_id: number;
+        status: 'pending_verification';
+      }
+    }>(
       `organization-applications/${applicationId}/submit`,
       {},
       { headers: { Authorization: `Bearer ${accessToken}` } },
     );
   }
   resubmitApplication(applicationId: number, accessToken: string) {
-    return this.api.post<{ data: { status: 'pending_verification' } }>(
+    return this.api.post<{
+      data: {
+        application_id: number;
+        organization_id: number;
+        status: 'pending_verification';
+      }
+    }>(
       `organization-applications/${applicationId}/resubmit`,
       {},
       { headers: { Authorization: `Bearer ${accessToken}` } },
@@ -251,6 +263,18 @@ export class RegistrationApi {
       { headers: { Authorization: `Bearer ${accessToken}` } },
     );
   }
+  updateApplicationDraft(
+    applicationId: number,
+    request: CreateApplicationRequest,
+    accessToken: string,
+  ): Observable<CreateApplicationResponse> {
+    return this.api.put<CreateApplicationResponse>(
+      `organization-applications/${applicationId}`,
+      request,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+  }
+
   createApplication(
     request: CreateApplicationRequest,
     accessToken: string,

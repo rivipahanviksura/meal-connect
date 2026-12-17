@@ -23,3 +23,35 @@ button:disabled { opacity: .6; cursor: not-allowed; }
 fieldset { margin: 1.5rem 0; padding: 1rem; border: 1px solid #dce8df; border-radius: .6rem; min-width: 0; }
 legend { font-weight: 700; color: #173d2b; }
 @media (max-width: 768px) { .login-layout { grid-template-columns: 1fr; gap: 1.5rem; } .login-visual { min-height: 220px; } .visual-copy h2 { font-size: 1.65rem; } .login-content { padding-bottom: 1rem; } }
+
+.application-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 24px;
+
+  button {
+    min-height: 44px;
+  }
+
+  .continue-application-button {
+    background: #ffffff;
+    color: #17663b;
+
+    &:hover:not(:disabled) {
+      background: #f0fdf4;
+    }
+  }
+}
+
+@media (max-width: 480px) {
+  .application-navigation {
+    flex-direction: column;
+    align-items: stretch;
+
+    button {
+      width: 100%;
+    }
+  }
+}
