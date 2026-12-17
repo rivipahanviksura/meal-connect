@@ -109,9 +109,9 @@
       <div class="details-card">
         <h2>Organization Details</h2>
 
-        @if (canEditDraftDetails()) {
+        @if (canEditOrganizationDetails()) {
           @if (editingDraft()) {
-            @if (application()?.draft_details; as details) {
+            @if (editableDetails(); as details) {
               @if (editError()) {
                 <div class="notice error" role="alert">
                   {{ editError() }}
@@ -121,6 +121,8 @@
               <app-organization-edit-form
                 [details]="details"
                 [saving]="savingDraft()"
+                [serverErrors]="editFieldErrors()"
+                (fieldChanged)="clearEditFieldError($event)"
                 (save)="saveDraftDetails($event)"
                 (cancel)="cancelDraftEditing()"
               />
@@ -153,7 +155,7 @@
             <dd>{{ application()?.organization_id }}</dd>
           </div>
 
-          @if (application()?.draft_details; as details) {
+          @if (profileDetails(); as details) {
             <div>
               <dt>Organization Type</dt>
               <dd>{{ details.organization_type }}</dd>
@@ -188,7 +190,7 @@
 
             <div>
               <dt>Representative</dt>
-              <dd>{{ details.representative_name }}</dd>
+              <dd>{{ details.representative_name || 'Not provided' }}</dd>
             </div>
 
             <div>
@@ -250,7 +252,7 @@
           }
         </dl>
 
-        @if (!application()?.draft_details) {
+        @if (!profileDetails()) {
           <p class="muted">
             Additional profile details are not included in the current
             application status response.
@@ -427,7 +429,7 @@
 
           <p class="muted">
             Your current application status allows permitted corrections.
-            Draft organization details can be edited before submission. Rejected application field editing requires backend support.
+            Draft and rejected application details can be corrected. Rejected applications must include corrected verification evidence before resubmission.
           </p>
 
           @if (canSubmitDraft()) {

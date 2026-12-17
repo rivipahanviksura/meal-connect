@@ -161,6 +161,35 @@ describe('MEAL-86 OrganizationEditForm', () => {
       .not.toHaveProperty('business_subtype');
   });
 
+
+  it.each([
+    ['9999-12-31', 'futureDate'],
+    ['2025-02-30', 'invalidDate']
+  ])('blocks invalid NGO registration date %s', (date, error) => {
+    render(ngo);
+
+    const saved = vi.fn();
+    component.save.subscribe(saved);
+
+    const control = component.form.controls['registration_date'];
+
+    control.setValue(date);
+    component.submit();
+
+    expect(control.hasError(error)).toBe(true);
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('accepts the current registration date', () => {
+    render(ngo);
+
+    const control = component.form.controls['registration_date'];
+
+    control.setValue(component.today);
+
+    expect(control.valid).toBe(true);
+  });
+
   it('blocks another save while saving', () => {
     render();
 

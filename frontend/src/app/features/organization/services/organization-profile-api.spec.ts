@@ -19,6 +19,7 @@ describe('MEAL-86 OrganizationProfileApi', () => {
 
   const registrationApiMock = {
     getMyApplications: vi.fn(),
+    updateRejectedApplication: vi.fn(),
     uploadVerificationDocument: vi.fn(),
     submitApplication: vi.fn(),
     resubmitApplication: vi.fn()
@@ -111,6 +112,44 @@ describe('MEAL-86 OrganizationProfileApi', () => {
     });
 
     service = TestBed.inject(OrganizationProfileApi);
+  });
+
+
+  it('delegates rejected application corrections', async () => {
+    const payload = {
+      organization_type: 'ngo' as const,
+      name: 'Corrected NGO',
+      contact_email: 'ngo@example.com',
+      address_line: 'Updated address',
+      city: 'Colombo',
+      representative_name: 'Test Representative'
+    };
+
+    const response = {
+      data: {
+        application_id: applicationId,
+        organization_id: applicationId,
+        status: 'rejected'
+      }
+    };
+
+    registrationApiMock.updateRejectedApplication.mockReturnValue(
+      of(response)
+    );
+
+    const result = await firstValueFrom(
+      service.updateRejected(applicationId, accessToken, payload)
+    );
+
+    expect(
+      registrationApiMock.updateRejectedApplication
+    ).toHaveBeenCalledTimes(1);
+
+    expect(
+      registrationApiMock.updateRejectedApplication
+    ).toHaveBeenCalledWith(applicationId, payload, accessToken);
+
+    expect(result).toEqual(response);
   });
 
   // Service initialization

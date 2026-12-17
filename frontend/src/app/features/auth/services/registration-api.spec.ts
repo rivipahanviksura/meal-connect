@@ -156,6 +156,47 @@ describe('RegistrationApi', () => {
 
     request.flush(null, { status: 201, statusText: 'Created' });
   });
+
+  it('sends authenticated rejected application corrections', () => {
+    const payload: CreateNgoApplicationRequest = {
+      organization_type: 'ngo',
+      name: 'Corrected NGO',
+      contact_email: 'ngo@example.com',
+      address_line: 'Corrected address',
+      city: 'Colombo',
+      representative_name: 'Test Representative'
+    };
+
+    const response = {
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'rejected'
+      }
+    };
+
+    const onSuccess = vi.fn();
+
+    api.updateRejectedApplication(
+      42,
+      payload,
+      'test-access-token'
+    ).subscribe(onSuccess);
+
+    const request = http.expectOne({
+      method: 'PUT',
+      url: '/api/v1/organization-applications/42/corrections'
+    });
+
+    expect(request.request.body).toEqual(payload);
+    expect(request.request.headers.get('Authorization'))
+      .toBe('Bearer test-access-token');
+
+    request.flush(response);
+
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(response);
+  });
+
   it('creates an authenticated NGO draft and returns its application ID', () => {
     const payload: CreateNgoApplicationRequest = {
       organization_type: 'ngo',

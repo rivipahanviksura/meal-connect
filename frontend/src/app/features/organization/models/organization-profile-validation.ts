@@ -50,7 +50,10 @@ function isDocument(value: unknown): boolean {
     value['file_size_bytes'] <= MAX_VERIFICATION_DOCUMENT_BYTES;
 }
 
-function isOrganizationDetails(value: unknown): boolean {
+function isOrganizationDetails(
+  value: unknown,
+  readOnly = false
+): boolean {
   if (!isRecord(value)) {
     return false;
   }
@@ -59,8 +62,7 @@ function isOrganizationDetails(value: unknown): boolean {
     'name',
     'contact_email',
     'address_line',
-    'city',
-    'representative_name'
+    'city'
   ];
 
   const optional = [
@@ -72,6 +74,10 @@ function isOrganizationDetails(value: unknown): boolean {
 
   if (
     !required.every(field => isText(value[field])) ||
+    !(
+      isText(value['representative_name']) ||
+      (readOnly && value['representative_name'] === null)
+    ) ||
     !optional.every(field => isOptionalText(value[field]))
   ) {
     return false;
@@ -131,6 +137,20 @@ function isApplication(value: unknown): boolean {
     ) ||
     !Array.isArray(value['documents']) ||
     !value['documents'].every(isDocument)
+  ) {
+    return false;
+  }
+
+  const profileDetails = value['organization_details'];
+
+  if (
+    profileDetails !== undefined &&
+    profileDetails !== null &&
+    (
+      !isOrganizationDetails(profileDetails, true) ||
+      !isRecord(profileDetails) ||
+      profileDetails['name'] !== value['name']
+    )
   ) {
     return false;
   }
