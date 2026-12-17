@@ -84,6 +84,7 @@ describe('DonationOwnerActionsComponent', () => {
           useValue: {
             canManageDonations: canManage,
             canEditDonation: canManage,
+            canPublishDonation: canManage,
             canCancelDonation: canManage,
           },
         },

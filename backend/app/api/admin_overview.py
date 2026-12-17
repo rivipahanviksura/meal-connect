@@ -9,6 +9,8 @@ from app.db.models.user import User, UserRole
 from app.db.session import get_db
 
 from app.schemas.admin_overview import (
+    AdminHistoryListResponse,
+    AdminHistoryQuery,
     AdminOverviewResponse,
     AdminOrganizationQuery,
     AdminOrganizationListResponse,
@@ -22,6 +24,7 @@ from app.schemas.admin_overview import (
 
 from app.services.admin_overview_service import (
     get_admin_overview,
+    list_admin_history,
     list_admin_organizations,
     list_admin_donations,
     list_admin_requests,
@@ -131,3 +134,18 @@ def admin_requests(
 ) -> AdminRequestListResponse:
 
     return list_admin_requests(db, filters)
+
+
+@router.get(
+    "/history",
+    response_model=AdminHistoryListResponse,
+    summary="List administrative audit history",
+)
+def admin_history(
+    filters: Annotated[AdminHistoryQuery, Query()],
+    current_admin: User = Depends(
+        require_roles(UserRole.admin)
+    ),
+    db: Session = Depends(get_db),
+) -> AdminHistoryListResponse:
+    return list_admin_history(db, filters)

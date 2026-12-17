@@ -401,6 +401,183 @@ describe('AdminDashboardComponent', () => {
     httpMock.verify();
   });
 
+
+  it('loads administrative history on demand', () => {
+    component.loadHistory();
+
+    const request = httpMock.expectOne(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    expect(request.request.method).toBe('GET');
+
+    expect(
+      request.request.headers.get('Authorization'),
+    ).toBe('Bearer test-admin-token');
+
+    request.flush({
+      data: [
+        {
+          status_history_id: 1,
+          entity_type: 'user_account',
+          entity_id: 5,
+          old_status: 'active',
+          new_status: 'suspended',
+          changed_by_user_id: 1,
+          changed_by_name: 'Test Admin',
+          change_reason: 'Policy review',
+          changed_at: '2026-12-12T09:00:00Z',
+        },
+      ],
+      pagination: {
+        page: 1,
+        page_size: 20,
+        total_items: 1,
+        total_pages: 1,
+      },
+    });
+
+    expect(component.historyRecords().length).toBe(1);
+
+    expect(
+      component.historyRecords()[0].change_reason,
+    ).toBe('Policy review');
+
+    expect(
+      component.historyPagination()?.total_items,
+    ).toBe(1);
+
+    expect(component.historyLoading()).toBe(false);
+
+    session.clear();
+
+    component.loadHistory();
+
+    httpMock.expectNone(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    expect(component.historyRecords()).toEqual([]);
+    expect(component.historyPagination()).toBeNull();
+  });
+
+
+  it('loads filtered and paginated administrative history', () => {
+    component.historyFilter.set('organization_document');
+
+    component.loadHistory(2);
+
+    const request = httpMock.expectOne(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    expect(
+      request.request.params.get('entity_type'),
+    ).toBe('organization_document');
+
+    expect(
+      request.request.params.get('page'),
+    ).toBe('2');
+
+    expect(
+      request.request.params.get('page_size'),
+    ).toBe('20');
+
+    request.flush({
+      data: [],
+      pagination: {
+        page: 2,
+        page_size: 20,
+        total_items: 0,
+        total_pages: 0,
+      },
+    });
+
+    expect(component.historyLoading()).toBe(false);
+  });
+
+
+  it('handles administrative history API errors', () => {
+    component.loadHistory();
+
+    const request = httpMock.expectOne(
+      (req) => req.url === '/api/v1/admin/history',
+    );
+
+    request.flush(
+      {},
+      {
+        status: 500,
+        statusText: 'Internal Server Error',
+      },
+    );
+
+    expect(component.historyLoading()).toBe(false);
+    expect(component.historyError()).toBeTruthy();
+    expect(component.historyRecords()).toEqual([]);
+  });
+
+  it('allows authorized admin overview actions', () => {
+    expect(component.sessionAvailable()).toBe(true);
+
+    component.loadOverview();
+
+    flushOverview();
+  });
+
+  it.each(['business_staff', 'ngo_staff'] as const)(
+    'blocks unauthorized admin actions for %s',
+    (role) => {
+      session.setAuthenticatedAccount({
+        userId: 1,
+        role,
+        isActive: true,
+        accountStatus: 'active',
+      });
+
+      expect(component.sessionAvailable()).toBe(false);
+
+      component.loadOverview();
+      component.loadUsers();
+      component.loadQueue();
+      component.openDetail(1);
+      component.prepareDecision();
+      component.submitDecision();
+      component.download(1, 1, 'document.pdf');
+      component.submitModeration();
+      component.submitDocumentReview();
+
+      httpMock.expectNone(
+        (request) => request.url.startsWith('/api/v1/admin/'),
+      );
+
+      fixture.detectChanges();
+
+      expect(
+        fixture.nativeElement.querySelector('.admin-dashboard button'),
+      ).toBeNull();
+    },
+  );
+
+  it('blocks suspended administrator actions', () => {
+    session.setAuthenticatedAccount({
+      userId: 1,
+      role: 'admin',
+      isActive: false,
+      accountStatus: 'suspended',
+    });
+
+    expect(component.sessionAvailable()).toBe(false);
+
+    component.submitDecision();
+    component.submitDocumentReview();
+    component.submitModeration();
+
+    httpMock.expectNone(
+      (request) => request.url.startsWith('/api/v1/admin/'),
+    );
+  });
+
   it('loads pending applications and filters by search', () => {
     fixture.detectChanges();
     flushOverview();
@@ -775,6 +952,64 @@ describe('AdminDashboardComponent', () => {
     expect(component.donationsPagination()).toEqual(pagination);
 
     expect(component.donationsLoading()).toBe(false);
+  });
+
+
+  it('displays expired donations as unavailable', () => {
+    fixture.detectChanges();
+
+    flushOverview();
+    flushUsers();
+    flushOrganizations();
+    flushRequests();
+
+    httpMock
+      .expectOne((req) => req.url === '/api/v1/admin/donations')
+      .flush({
+        data: [
+          { ...donationRecord, status: 'expired' },
+          {
+            ...donationRecord,
+            donation_id: 11,
+            status: 'available',
+          },
+        ],
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_items: 2,
+          total_pages: 1,
+        },
+      });
+
+    httpMock
+      .expectOne(
+        (req) => req.url === '/api/v1/admin/organization-applications'
+      )
+      .flush(createQueueResponse());
+
+    component.activeTab.set('donations');
+    fixture.detectChanges();
+
+    const badges = fixture.nativeElement.querySelectorAll(
+      '.records-section .record-status'
+    );
+
+    expect(badges.length).toBe(2);
+
+    expect(badges[0].textContent.trim()).toBe(
+      'Unavailable (Expired)'
+    );
+
+    expect(
+      badges[0].classList.contains('status-disabled')
+    ).toBe(true);
+
+    expect(badges[1].textContent.trim()).toBe('available');
+
+    expect(
+      badges[1].classList.contains('status-active')
+    ).toBe(true);
   });
 
   it('should load the requested donation page', () => {

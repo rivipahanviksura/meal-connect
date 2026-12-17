@@ -8,7 +8,10 @@ import { RegistrationApi } from '../services/registration-api';
 import { ApplicationResume, type SavedDraft } from '../services/application-resume';
 import { Router } from '@angular/router';
 import { AccountContextApiService } from '../../../core/services/account-context-api';
-import { NavigationSessionService } from '../../../core/services/navigation-session';
+import {
+  calculateSessionExpiresAt,
+  NavigationSessionService,
+} from '../../../core/services/navigation-session';
 import { ActionPermissionsService } from '../../../core/services/action-permissions';
 
 @Component({
@@ -35,6 +38,26 @@ export class Login {
   protected readonly permissions = inject(ActionPermissionsService);
 
   private feedbackGeneration = this.navigationSession.sessionGeneration();
+
+  readonly canViewProfile = computed(() =>
+    this.navigationSession.isAuthenticated() &&
+    this.navigationSession.accessToken() !== null &&
+    this.permissions.canViewOwnApplication()
+  );
+
+  viewOrganizationProfile(): void {
+    if (
+      this.navigationSession.expireSessionIfNeeded() ||
+      !this.canViewProfile() ||
+      this.isSubmitting() ||
+      this.isResubmitting() ||
+      this.isUploadingCorrection()
+    ) {
+      return;
+    }
+
+    void this.router.navigateByUrl('/organization/profile');
+  }
 
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
@@ -110,6 +133,8 @@ export class Login {
     this.navigationSession.setLoading();
     let generation = this.navigationSession.sessionGeneration();
 
+    const loginStartedAt = Date.now();
+
     this.registrationApi
       .login({
         email: email.trim().toLowerCase(),
@@ -119,6 +144,18 @@ export class Login {
         filter(() => this.navigationSession.sessionGeneration() === generation),
         switchMap(({ data }) => {
           this.form.controls.password.reset();
+
+          const expiresAt = calculateSessionExpiresAt(
+            data.access_token,
+            data.expires_in,
+            loginStartedAt,
+          );
+
+          if (expiresAt === null || expiresAt <= Date.now()) {
+            throw new Error(
+              'Access token has expired or has an invalid lifetime.'
+            );
+          }
 
           return this.accountContextApi.getAccountContext(data.access_token).pipe(
             map((account) => {
@@ -136,7 +173,12 @@ export class Login {
         }),
         filter(() => this.navigationSession.sessionGeneration() === generation),
         switchMap(({ data, account }) => {
-          this.navigationSession.establishSession(account, data.access_token, data.expires_in);
+          this.navigationSession.establishSession(
+            account,
+            data.access_token,
+            data.expires_in,
+            loginStartedAt,
+          );
           generation = this.navigationSession.sessionGeneration();
           this.syncSessionFeedback();
 

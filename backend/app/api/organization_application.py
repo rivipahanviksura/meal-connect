@@ -20,6 +20,7 @@ from app.schemas.organization_application import (
     ApplicationSubmittedResponse,
     DocumentType,
     ApplicationDraftResponse,
+    ApplicationCorrectionResponse,
     ApplicationListResponse,
     ApplicationPagination,
     ApplicationRequest,
@@ -33,6 +34,8 @@ from app.services.application_submission import (
     current_documents,
     save_application_document,
     submit_application,
+    update_application_draft,
+    update_rejected_application,
 )
 from app.services.organization_application import (
     ApplicantNotAllowedError,
@@ -80,16 +83,17 @@ def application_summary(
             .limit(1)
         )
 
-    draft_details = None
+    organization_details = get_application_details(organization)
 
-    if status == "draft":
-        draft_details = get_application_details(organization)
+    if organization.type.value == "ngo":
+        organization_details["organization_type"] = "ngo"
+    else:
+        organization_details["organization_type"] = "business"
+        organization_details["business_subtype"] = organization.type.value
 
-        if organization.type.value == "ngo":
-            draft_details["organization_type"] = "ngo"
-        else:
-            draft_details["organization_type"] = "business"
-            draft_details["business_subtype"] = organization.type.value
+    draft_details = (
+        organization_details if status == "draft" else None
+    )
 
     documents = current_documents(
         db,
@@ -103,6 +107,7 @@ def application_summary(
         status=status,
         review_note=review_note,
         draft_details=draft_details,
+        organization_details=organization_details,
         documents=[
             {
                 "document_id": document.document_id,
@@ -138,6 +143,13 @@ def application_write_error(exc: Exception):
             str(exc),
         )
 
+    if isinstance(exc, RegistrationNumberAlreadyExistsError):
+        return error_response(
+            409,
+            "ALREADY_EXISTS",
+            "This registration number is already in use.",
+        )
+
     if isinstance(exc, ApplicationEvidenceError):
         return error_response(
             422,
@@ -157,6 +169,7 @@ APPLICATION_WRITE_ERRORS = (
     ApplicationNotFoundError,
     ApplicationStateError,
     ApplicationEvidenceError,
+    RegistrationNumberAlreadyExistsError,
     SQLAlchemyError,
 )
 
@@ -256,6 +269,45 @@ def create_organization_application_router(
                 total_pages=total,
             ),
         )
+
+    @router.put(
+        "/{application_id}",
+        response_model=ApplicationDraftResponse,
+    )
+    def update_draft(
+        application_id: ApplicationId,
+        payload: ApplicationRequest,
+        applicant: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        try:
+            draft = update_application_draft(db, applicant.user_id, application_id, payload)
+        except APPLICATION_WRITE_ERRORS as exc:
+            return application_write_error(exc)
+
+        return ApplicationDraftResponse(data=draft)
+
+    @router.put(
+        "/{application_id}/corrections",
+        response_model=ApplicationCorrectionResponse,
+    )
+    def update_corrections(
+        application_id: ApplicationId,
+        payload: ApplicationRequest,
+        applicant: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        try:
+            corrected = update_rejected_application(
+                db,
+                applicant.user_id,
+                application_id,
+                payload,
+            )
+        except APPLICATION_WRITE_ERRORS as exc:
+            return application_write_error(exc)
+
+        return ApplicationCorrectionResponse(data=corrected)
 
     @router.post(
         "/{application_id}/documents",

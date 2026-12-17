@@ -1,0 +1,8 @@
+:host { display: block; min-width: 0; }
+section > h2 { margin-bottom: 1rem; color: #173d2b; }
+.mc-card-grid.mc-card-grid--three { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.mc-stat { min-width: 0; display: grid; gap: .65rem; padding: 1.2rem; border: 1px solid #dfebe3; border-top: 3px solid #62b77e; border-radius: 12px; background: linear-gradient(145deg, #fff, #f8fcf9); box-shadow: 0 4px 14px rgba(22,80,45,.04); }
+.mc-stat__label { color: #52695c; font-size: .875rem; font-weight: 700; }
+.mc-stat__value { color: #17663b; font-size: 2.15rem; line-height: 1.2; letter-spacing: -.035em; }
+@media (max-width: 1100px) { .mc-card-grid.mc-card-grid--three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .mc-card-grid.mc-card-grid--three { grid-template-columns: 1fr; } }

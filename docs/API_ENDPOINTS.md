@@ -149,17 +149,19 @@ Target successful login **shape** (illustrative data):
 
 The **user-facing registration is one wizard** (choose Restaurant or NGO → account-holder details → organization details → documents → review/submit). The **backend uses multiple durable operations** to support retries and secure storage. `account_type` is a validated public applicant category; only the backend maps it to `users.role`. `organization_type`/business subtype must match that category. Never submit `role`, `account_status`, `verification_status` or `membership_role` as client-controlled access fields.
 
-#### 4.3.1 Self-service organization application — new routes (all Planned)
+#### 4.3.1 Self-service organization application routes
 
 | Method | Path | Access | Payload | Target behavior |
 |---|---|---|---|---|
 | `POST` | `/organization-applications` | Authenticated, non-admin applicant | JSON: `organization_type` (`business` or `ngo`), business subtype (`restaurant` or `bakery`) if needed; category must match the authenticated account type; `name`, `registration_number?`, `contact_email`, `contact_phone?`, `address_line`, `city`, `district?`, `representative_name`, `representative_designation?`; Business: `pickup_location?`; NGO: `registration_authority?`, `registration_date?` (YYYY-MM-DD, no future dates), `operational_details?` with `operating_area?`, `distribution_area?`, and `operational_capability?` | `201` `{data:{application_id,organization_id,status:"draft"}}` where `application_id = organization_id`; create draft organization + owning membership, **no privileged organization access** until approved |
-| `GET` | `/organization-applications/me` | Applicant | — | `200` own application only for MVP (list response shape retained for API compatibility); safe status/details; pagination |
+| `PUT` | `/organization-applications/{application_id}` | Owning applicant with a draft | Same JSON as creation. Send the complete draft profile, including optional fields to retain. | `200` draft with the same application and organization IDs. Existing membership and uploaded evidence are preserved. Only unsubmitted drafts can be updated. |
+| `PUT` | `/organization-applications/{application_id}/corrections` | Owning applicant with a rejected application | Complete application profile; organization category and privileged fields cannot change | `200` `{data:{application_id,organization_id,status:"rejected"}}`; preserves ownership, previous submissions and document evidence |
+| `GET` | `/organization-applications/me` | Applicant | — | `200` own application only; includes `organization_details`, verification status, document metadata and pagination. Existing `draft_details` remains available for drafts. |
 | `GET` | `/organization-applications/{application_id}` | Applicant or admin | — | `200` own application including document metadata and current review outcome; not public |
 | `POST` | `/organization-applications/{application_id}/documents` | Owning applicant with draft/rejected application | `multipart/form-data` with `file` and `document_type` | `201` document metadata; private binary storage and server-generated file identifier |
 | `DELETE` | `/organization-applications/{application_id}/documents/{document_id}` | Owning applicant in editable state | — | `200` removal or revocation of uploaded draft; no changing submitted evidence in place |
 | `POST` | `/organization-applications/{application_id}/submit` | Owning applicant | `{}` | `200` `pending_verification`; required documents present; freeze submission snapshot |
-| `POST` | `/organization-applications/{application_id}/resubmit` | Owning applicant after rejection | Optional corrected application fields through separate update if implemented; existing corrected documents | `200` pending verification; preserve previous decision/audit trail |
+| `POST` | `/organization-applications/{application_id}/resubmit` | Owning applicant after rejection | Corrected fields through the corrections endpoint when needed; corrected verification evidence remains mandatory | `200` pending verification; preserve previous decision/audit trail |
 | `GET` | `/admin/organization-applications` | Admin | `status?`, pagination | `200` paginated review queue, no public document URLs |
 | `GET` | `/admin/organization-applications/{application_id}/documents/{document_id}` | Admin | — | `200` authenticated document streaming, restrictive headers, no public/static URL |
 | `POST` | `/admin/organization-applications/{application_id}/decision` | Admin | `decision: approved|rejected`, `review_note` (required when rejected) | `200` approval/rejection result; update verification/history and organization-membership authorization **transactionally**; never elevate role from a client field |
@@ -209,7 +211,7 @@ The registration wizard collects the applicable business or NGO fields above. Th
 | Method | Path | Access | Request | Success / rules |
 |---|---|---|---|---|
 | `GET` | `/donations` | Approved NGO or other specifically authorized actor | `city?`, `category?`, `status?`, `min_quantity?`, `available_before?`, `pickup_deadline_before?`, `sort?`, `page?`, `page_size?` | `200`; paginated; exclude expired/cancelled from discovery by default |
-| `GET` | `/donations/{donation_id}` | Approved NGO or owning Restaurant (scope enforced) | — | `200`; detail including computed `remaining_quantity` |
+| `GET` | `/donations/{donation_id}` | Approved NGO or owning Restaurant (scope enforced) | — | `200`; detail including computed `remaining_quantity`, permitted donor `organization` summary (organization_id, name, type), and `owner_actions`. Private organization details are not exposed. |
 | `POST` | `/donations` | Approved business member | See donation creation body below | `201`; `allocated_quantity = 0` server-side |
 | `PATCH` | `/donations/{donation_id}` | Owning approved business | Allowed editable fields only | `200`; quantities/deadlines change only if no approved allocation |
 | `POST` | `/donations/{donation_id}/publish` | Owning approved business | `{}` | `200`; validate completeness; set `available` |

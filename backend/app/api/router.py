@@ -26,6 +26,8 @@ from app.api.admin_accounts import router as admin_accounts_router
 
 from app.api.admin_overview import router as admin_overview_router
 
+from app.api.restaurant_dashboard import router as restaurant_dashboard_router
+
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(health_router)
@@ -49,3 +51,5 @@ api_router.include_router(admin_verification_router)
 api_router.include_router(admin_accounts_router)
 
 api_router.include_router(admin_overview_router)
+
+api_router.include_router(restaurant_dashboard_router)

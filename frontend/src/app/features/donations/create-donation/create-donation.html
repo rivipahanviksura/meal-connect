@@ -504,7 +504,7 @@
       @if (!donation()) {
         <button
           type="submit"
-          [disabled]="saving() || publishing()"
+          [disabled]="!canCreateDonation() || saving() || publishing()"
           [attr.aria-busy]="saving()"
         >
           {{ saving() ? 'Saving draft…' : 'Save as draft' }}
