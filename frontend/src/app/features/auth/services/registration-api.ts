@@ -263,6 +263,18 @@ export class RegistrationApi {
       { headers: { Authorization: `Bearer ${accessToken}` } },
     );
   }
+  updateApplicationDraft(
+    applicationId: number,
+    request: CreateApplicationRequest,
+    accessToken: string,
+  ): Observable<CreateApplicationResponse> {
+    return this.api.put<CreateApplicationResponse>(
+      `organization-applications/${applicationId}`,
+      request,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+  }
+
   createApplication(
     request: CreateApplicationRequest,
     accessToken: string,

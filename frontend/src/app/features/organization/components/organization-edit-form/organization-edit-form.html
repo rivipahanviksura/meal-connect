@@ -1,0 +1,63 @@
+﻿<form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <fieldset [disabled]="saving()">
+    <legend>Edit organization details</legend>
+
+    <p>Fields marked with * are required.</p>
+
+    <div class="edit-grid">
+      @for (field of fields; track field.key) {
+        <div class="edit-field">
+          <label [for]="'edit-' + field.key">
+            {{ field.label }}
+            @if (field.required) {
+              *
+            }
+          </label>
+
+          <input
+            [id]="'edit-' + field.key"
+            [type]="field.type || 'text'"
+            [formControlName]="field.key"
+            [required]="field.required || false"
+            [attr.maxlength]="field.maxLength"
+            [attr.aria-invalid]="
+              form.controls[field.key].touched &&
+              form.controls[field.key].invalid
+                ? 'true' : null
+            "
+            [attr.aria-describedby]="
+              form.controls[field.key].touched &&
+              form.controls[field.key].invalid
+                ? 'error-' + field.key : null
+            "
+          />
+
+          @if (
+            form.controls[field.key].touched &&
+            form.controls[field.key].invalid
+          ) {
+            <p class="field-error" [id]="'error-' + field.key">
+              Enter a valid {{ field.label.toLowerCase() }}.
+            </p>
+          }
+        </div>
+      }
+    </div>
+
+    @if (form.touched && form.invalid) {
+      <p class="field-error" role="alert">
+        Please correct the highlighted fields.
+      </p>
+    }
+
+    <div class="edit-actions">
+      <button type="submit">
+        {{ saving() ? 'Saving...' : 'Save changes' }}
+      </button>
+
+      <button type="button" class="secondary" (click)="cancel.emit()">
+        Cancel
+      </button>
+    </div>
+  </fieldset>
+</form>

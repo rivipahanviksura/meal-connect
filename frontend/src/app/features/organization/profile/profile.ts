@@ -30,10 +30,18 @@ import {
   ALLOWED_VERIFICATION_DOCUMENT_TYPES
 } from '../models/organization-profile';
 
+import {
+  OrganizationEditForm
+} from '../components/organization-edit-form/organization-edit-form';
+
+import type {
+  CreateApplicationRequest
+} from '../../auth/services/registration-api';
+
 @Component({
   selector: 'app-organization-profile',
   standalone: true,
-  imports: [],
+  imports: [OrganizationEditForm],
   templateUrl: './profile.html',
   styleUrl: './profile.scss'
 })
@@ -49,6 +57,10 @@ export class Profile implements OnInit {
 
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+
+  readonly editingDraft = signal(false);
+  readonly savingDraft = signal(false);
+  readonly editError = signal('');
 
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -96,7 +108,7 @@ export class Profile implements OnInit {
   readonly documentSuccess = signal('');
 
   readonly isBusy = computed(
-    () => this.uploading() || this.submitting()
+    () => this.uploading() || this.submitting() || this.editingDraft() || this.savingDraft()
   );
 
   // Application status
@@ -156,6 +168,18 @@ export class Profile implements OnInit {
         this.successMessage.set(null);
         this.documentSuccess.set('');
         this.documentError.set('');
+        this.editingDraft.set(false);
+        this.editError.set('');
+      }
+    });
+
+    effect(() => {
+      if (
+        this.editingDraft() &&
+        !this.canEditDraftDetails()
+      ) {
+        this.editingDraft.set(false);
+        this.editError.set('');
       }
     });
   }
@@ -168,6 +192,156 @@ export class Profile implements OnInit {
       this.profileSession.isAuthenticated() &&
       this.permissions.canViewOwnApplication()
     );
+  }
+
+  readonly canEditDraftDetails = computed(() => {
+    const application = this.application();
+    const organizationId =
+      this.profileSession.account()?.organizationId;
+
+    return !!application?.draft_details &&
+      application.status === 'draft' &&
+      application.organization_id === organizationId &&
+      application.application_id === organizationId &&
+      this.permissions.canSubmitApplication();
+  });
+
+  startDraftEditing(): void {
+    const token = this.profileSession.accessToken();
+
+    if (
+      !token ||
+      !this.isCurrentSession(token) ||
+      !this.canEditDraftDetails() ||
+      this.loading() ||
+      this.isBusy()
+    ) {
+      return;
+    }
+
+    this.successMessage.set(null);
+    this.editError.set('');
+    this.editingDraft.set(true);
+  }
+
+  cancelDraftEditing(): void {
+    if (this.savingDraft()) {
+      return;
+    }
+
+    this.editingDraft.set(false);
+    this.editError.set('');
+  }
+
+  saveDraftDetails(request: CreateApplicationRequest): void {
+    const application = this.application();
+    const token = this.profileSession.accessToken();
+
+    if (
+      !application ||
+      !token ||
+      !this.isCurrentSession(token) ||
+      !this.canEditDraftDetails() ||
+      !this.editingDraft() ||
+      this.savingDraft() ||
+      this.loading() ||
+      this.uploading() ||
+      this.submitting()
+    ) {
+      return;
+    }
+
+    const details = application.draft_details;
+
+    if (
+      !details ||
+      request.organization_type !== details.organization_type ||
+      (
+        request.organization_type === 'business' &&
+        request.business_subtype !== details.business_subtype
+      )
+    ) {
+      this.editError.set('Organization type cannot be changed here.');
+      return;
+    }
+
+    this.savingDraft.set(true);
+    this.editError.set('');
+    this.successMessage.set(null);
+
+    this.profileApi.updateDraft(
+      application.application_id,
+      token,
+      request
+    )
+    .pipe(takeUntilDestroyed(this.destroyRef))
+    .subscribe({
+      next: response => {
+        this.savingDraft.set(false);
+
+        if (!this.isCurrentSession(token)) {
+          this.editingDraft.set(false);
+          return;
+        }
+
+        if (
+          response?.data?.status !== 'draft' ||
+          response?.data?.application_id !== application.application_id ||
+          response?.data?.organization_id !== application.organization_id
+        ) {
+          this.editingDraft.set(false);
+          this.application.set(null);
+          this.errorMessage.set(
+            'Unable to confirm the saved organization details. Please refresh.'
+          );
+          return;
+        }
+
+        this.editingDraft.set(false);
+        this.application.set(null);
+        this.loadProfile('Organization details saved successfully.');
+      },
+      error: (error: unknown) => {
+        this.savingDraft.set(false);
+
+        if (!this.isCurrentSession(token)) {
+          this.editingDraft.set(false);
+          return;
+        }
+
+        if (error instanceof HttpErrorResponse) {
+          if (error.status === 401) {
+            this.profileSession.clear();
+            this.application.set(null);
+            this.editingDraft.set(false);
+            this.errorMessage.set(
+              'Your session has expired. Please sign in again.'
+            );
+            return;
+          }
+
+          if ([403, 404, 409].includes(error.status)) {
+            this.application.set(null);
+            this.editingDraft.set(false);
+            this.selectedFile.set(null);
+            this.errorMessage.set(
+              this.getErrorMessage(
+                error,
+                'Application access or status changed. Please refresh.'
+              )
+            );
+            return;
+          }
+        }
+
+        this.editError.set(
+          this.getErrorMessage(
+            error,
+            'Unable to save organization details. Please try again.'
+          )
+        );
+      }
+    });
   }
 
   ngOnInit(): void {
@@ -218,7 +392,7 @@ export class Profile implements OnInit {
   }
 
   // Load the authenticated applicant's profile
-  loadProfile(): void {
+  loadProfile(savedMessage?: string): void {
     if (this.loading() || this.isBusy()) {
       return;
     }
@@ -282,6 +456,10 @@ export class Profile implements OnInit {
           }
 
           this.application.set(profile);
+
+          if (profile && savedMessage) {
+            this.successMessage.set(savedMessage);
+          }
 
           if (!this.canEdit()) {
             this.selectedFile.set(null);

@@ -219,4 +219,78 @@ describe('RegistrationApi', () => {
 
     expect(onSuccess).toHaveBeenCalledExactlyOnceWith(response);
   });
+
+  const updatePayload: CreateNgoApplicationRequest = {
+    organization_type: 'ngo',
+    name: 'Updated Community Foundation',
+    contact_email: 'qa@example.com',
+    address_line: 'Main Street',
+    city: 'Colombo',
+    representative_name: 'QA Representative'
+  };
+
+  it('updates an authenticated organization draft', () => {
+    const onSuccess = vi.fn();
+
+    api.updateApplicationDraft(
+      42,
+      updatePayload,
+      'test-access-token'
+    ).subscribe({ next: onSuccess });
+
+    const request = http.expectOne({
+      method: 'PUT',
+      url: '/api/v1/organization-applications/42'
+    });
+
+    expect(request.request.headers.get('Authorization'))
+      .toBe('Bearer test-access-token');
+
+    expect(request.request.body).toEqual(updatePayload);
+
+    const response = {
+      data: {
+        application_id: 42,
+        organization_id: 42,
+        status: 'draft'
+      }
+    };
+
+    request.flush(response);
+
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(response);
+  });
+
+  it.each([401, 403, 404, 409, 422])(
+    'propagates draft update HTTP %s errors',
+    status => {
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+
+      api.updateApplicationDraft(
+        42,
+        updatePayload,
+        'test-access-token'
+      ).subscribe({
+        next: onSuccess,
+        error: onError
+      });
+
+      const request = http.expectOne({
+        method: 'PUT',
+        url: '/api/v1/organization-applications/42'
+      });
+
+      request.flush(
+        { error: { message: 'Update rejected' } },
+        { status, statusText: 'Error' }
+      );
+
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ status })
+      );
+    }
+  );
+
 });

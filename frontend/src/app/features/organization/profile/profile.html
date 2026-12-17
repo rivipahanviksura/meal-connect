@@ -109,6 +109,34 @@
       <div class="details-card">
         <h2>Organization Details</h2>
 
+        @if (canEditDraftDetails()) {
+          @if (editingDraft()) {
+            @if (application()?.draft_details; as details) {
+              @if (editError()) {
+                <div class="notice error" role="alert">
+                  {{ editError() }}
+                </div>
+              }
+
+              <app-organization-edit-form
+                [details]="details"
+                [saving]="savingDraft()"
+                (save)="saveDraftDetails($event)"
+                (cancel)="cancelDraftEditing()"
+              />
+            }
+          } @else {
+            <button
+              type="button"
+              id="edit-organization-details"
+              [disabled]="loading() || isBusy()"
+              (click)="startDraftEditing()"
+            >
+              Edit Organization Details
+            </button>
+          }
+        }
+
         <dl class="details-grid">
           <div>
             <dt>Organization Name</dt>
@@ -399,8 +427,7 @@
 
           <p class="muted">
             Your current application status allows permitted corrections.
-            Organization detail editing controls will be available
-            once the backend edit contract is confirmed.
+            Draft organization details can be edited before submission. Rejected application field editing requires backend support.
           </p>
 
           @if (canSubmitDraft()) {

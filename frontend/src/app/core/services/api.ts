@@ -25,8 +25,12 @@ export class Api {
     return this.http.post<T>(this.url(endpoint), body, options);
   }
 
-  put<T>(endpoint: string, body: unknown): Observable<T> {
-    return this.http.put<T>(this.url(endpoint), body);
+  put<T>(
+    endpoint: string,
+    body: unknown,
+    options?: { headers?: Record<string, string> },
+  ): Observable<T> {
+    return this.http.put<T>(this.url(endpoint), body, options);
   }
 
   delete<T>(endpoint: string): Observable<T> {

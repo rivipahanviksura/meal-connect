@@ -2,7 +2,11 @@
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { RegistrationApi } from '../../auth/services/registration-api';
+import {
+  RegistrationApi,
+  CreateApplicationRequest,
+  CreateApplicationResponse
+} from '../../auth/services/registration-api';
 
 import {
   MyApplicationsResponse
@@ -35,6 +39,19 @@ export class OrganizationProfileApi {
       accessToken,
       documentType,
       file
+    );
+  }
+
+  // Update the authenticated applicant's draft.
+  updateDraft(
+    applicationId: number,
+    accessToken: string,
+    request: CreateApplicationRequest
+  ): Observable<CreateApplicationResponse> {
+    return this.registrationApi.updateApplicationDraft(
+      applicationId,
+      request,
+      accessToken
     );
   }
 

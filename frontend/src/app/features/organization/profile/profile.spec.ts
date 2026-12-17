@@ -25,6 +25,7 @@ describe('MEAL-86 Organization Profile', () => {
 
   const profileApiMock = {
     getMyProfile: vi.fn(),
+    updateDraft: vi.fn(),
     uploadDocument: vi.fn(),
     submitApplication: vi.fn(),
     resubmitApplication: vi.fn()
@@ -1752,6 +1753,230 @@ describe('MEAL-86 Organization Profile', () => {
     expect(component.formatDocumentSize(1024)).toBe('1.0 KiB');
     expect(component.formatDocumentSize(1048576)).toBe('1.00 MiB');
     expect(component.formatDocumentSize(5242880)).toBe('5.00 MiB');
+  });
+
+
+  // MEAL-86 draft organization editing regression tests
+
+  const draftUpdatePayload = {
+    organization_type: 'business' as const,
+    business_subtype: 'restaurant' as const,
+    name: 'Updated Restaurant',
+    contact_email: 'updated@example.com',
+    address_line: 'Updated Street',
+    city: 'Colombo',
+    representative_name: 'QA Representative'
+  };
+
+  const updatedDraftResponse = {
+    data: {
+      application_id: 1,
+      organization_id: 1,
+      status: 'draft'
+    }
+  };
+
+  it('allows editing an owned draft application', () => {
+    render();
+
+    expect(component.canEditDraftDetails()).toBe(true);
+
+    const button = fixture.nativeElement.querySelector(
+      '#edit-organization-details'
+    ) as HTMLButtonElement;
+
+    expect(button).not.toBeNull();
+
+    button.click();
+    fixture.detectChanges();
+
+    expect(component.editingDraft()).toBe(true);
+    expect(
+      fixture.nativeElement.querySelector(
+        'app-organization-edit-form'
+      )
+    ).not.toBeNull();
+  });
+
+  it.each([
+    'pending_verification',
+    'verified',
+    'rejected',
+    'suspended'
+  ] as ApplicationStatus[])(
+    'blocks organization editing for %s applications',
+    status => {
+      setApplicationStatus(status);
+      render();
+
+      component.startDraftEditing();
+      component.saveDraftDetails(draftUpdatePayload);
+
+      expect(component.editingDraft()).toBe(false);
+      expect(profileApiMock.updateDraft).not.toHaveBeenCalled();
+      expect(
+        fixture.nativeElement.querySelector(
+          '#edit-organization-details'
+        )
+      ).toBeNull();
+    }
+  );
+
+  it('cancels editing without sending an update request', () => {
+    render();
+
+    component.startDraftEditing();
+    component.cancelDraftEditing();
+    fixture.detectChanges();
+
+    expect(component.editingDraft()).toBe(false);
+    expect(profileApiMock.updateDraft).not.toHaveBeenCalled();
+    expect(component.application()?.name).toBe('Demo Restaurant');
+  });
+
+  it('saves draft details and reloads persisted organization data', () => {
+    const persisted = makeApplication('draft');
+
+    persisted.name = draftUpdatePayload.name;
+
+    persisted.draft_details = {
+      ...draftUpdatePayload
+    };
+
+    profileApiMock.updateDraft.mockReturnValue(
+      of(updatedDraftResponse)
+    );
+
+    render();
+    component.startDraftEditing();
+
+    profileApiMock.getMyProfile.mockReturnValue(
+      of(makeResponse([persisted]))
+    );
+
+    component.saveDraftDetails(draftUpdatePayload);
+    fixture.detectChanges();
+
+    expect(profileApiMock.updateDraft).toHaveBeenCalledExactlyOnceWith(
+      1,
+      'test-token',
+      draftUpdatePayload
+    );
+
+    expect(profileApiMock.getMyProfile).toHaveBeenCalledTimes(2);
+    expect(component.application()?.name).toBe('Updated Restaurant');
+    expect(component.editingDraft()).toBe(false);
+    expect(component.savingDraft()).toBe(false);
+    expect(component.successMessage()).toContain('saved successfully');
+  });
+
+  it('rejects a mismatched draft update response', () => {
+    profileApiMock.updateDraft.mockReturnValue(
+      of({
+        data: {
+          application_id: 1,
+          organization_id: 999,
+          status: 'draft'
+        }
+      })
+    );
+
+    render();
+    component.startDraftEditing();
+    component.saveDraftDetails(draftUpdatePayload);
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+    expect(component.errorMessage()).toContain('Unable to confirm');
+  });
+
+  it('prevents duplicate saves and submission during an update', () => {
+    const request = new Subject<typeof updatedDraftResponse>();
+
+    profileApiMock.updateDraft.mockReturnValue(request);
+
+    render();
+    component.startDraftEditing();
+
+    component.saveDraftDetails(draftUpdatePayload);
+    component.saveDraftDetails(draftUpdatePayload);
+    component.submitDraft();
+
+    expect(component.savingDraft()).toBe(true);
+    expect(profileApiMock.updateDraft).toHaveBeenCalledTimes(1);
+    expect(profileApiMock.submitApplication).not.toHaveBeenCalled();
+
+    request.next(updatedDraftResponse);
+    request.complete();
+  });
+
+  it('shows backend validation errors without claiming success', () => {
+    profileApiMock.updateDraft.mockReturnValue(
+      throwError(() => makeApiError(
+        422,
+        'VALIDATION_ERROR',
+        'Invalid organization details.'
+      ))
+    );
+
+    render();
+    component.startDraftEditing();
+    component.saveDraftDetails(draftUpdatePayload);
+
+    expect(component.editingDraft()).toBe(true);
+    expect(component.savingDraft()).toBe(false);
+    expect(component.editError()).toContain('Invalid organization details');
+    expect(component.successMessage()).toBeNull();
+  });
+
+  it('requires refresh when the backend rejects the application state', () => {
+    profileApiMock.updateDraft.mockReturnValue(
+      throwError(() => makeApiError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'Only draft applications can be updated.'
+      ))
+    );
+
+    render();
+    component.startDraftEditing();
+    component.saveDraftDetails(draftUpdatePayload);
+
+    expect(component.application()).toBeNull();
+    expect(component.editingDraft()).toBe(false);
+    expect(component.successMessage()).toBeNull();
+  });
+
+  it('blocks draft updates after permission revocation', () => {
+    render();
+    component.startDraftEditing();
+
+    permissionsMock.canSubmitApplication.set(false);
+
+    component.saveDraftDetails(draftUpdatePayload);
+
+    expect(profileApiMock.updateDraft).not.toHaveBeenCalled();
+  });
+
+  it('ignores a draft save response after the session changes', () => {
+    const request = new Subject<typeof updatedDraftResponse>();
+
+    profileApiMock.updateDraft.mockReturnValue(request);
+
+    render();
+    component.startDraftEditing();
+    component.saveDraftDetails(draftUpdatePayload);
+
+    token.set('another-session-token');
+    fixture.detectChanges();
+
+    request.next(updatedDraftResponse);
+    request.complete();
+    fixture.detectChanges();
+
+    expect(component.application()).toBeNull();
+    expect(component.successMessage()).toBeNull();
+    expect(component.editingDraft()).toBe(false);
   });
 
 });
