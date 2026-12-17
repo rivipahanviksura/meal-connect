@@ -1,6 +1,8 @@
 
 import { Component, effect, inject } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
+import { type ActivatedRouteSnapshot, Router, RouterOutlet } from '@angular/router';
+
+import { canAccessActiveRoute } from './core/guards/navigation-access.guard';
 
 import { Header } from './shared/layout/header/header';
 import { Footer } from './shared/layout/footer/footer';
@@ -31,9 +33,29 @@ export class App {
   protected readonly account = this.navigationSession.account;
 
   constructor() {
+    let deniedRoute: ActivatedRouteSnapshot | undefined;
+
     effect(() => {
       const session = this.navigationSession.session();
 
+      if (session.status === 'authenticated') {
+        // Wait for in-flight navigation to settle before checking its final route.
+        if (this.router.currentNavigation()) {
+          return;
+        }
+
+        const root = this.router.routerState.snapshot.root;
+        if (canAccessActiveRoute(root, session.account)) {
+          deniedRoute = undefined;
+        } else if (deniedRoute !== root) {
+          // A cancelled redirect must not repeatedly navigate from the same snapshot.
+          deniedRoute = root;
+          void this.router.navigateByUrl('/unauthorized', { replaceUrl: true });
+        }
+        return;
+      }
+
+      deniedRoute = undefined;
       if (
         session.status !== 'anonymous' &&
         session.status !== 'error'
