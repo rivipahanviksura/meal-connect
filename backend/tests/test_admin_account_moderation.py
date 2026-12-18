@@ -469,3 +469,24 @@ def test_admin_history_rejects_invalid_filters(db, client):
         )
 
         assert response.status_code == 422
+
+
+
+@pytest.mark.parametrize("reason", ["\x00Policy review", "Policy\x00 review", "Policy review\x00"])
+def test_moderation_rejects_null_reason_without_status_or_history_mutation(db, client, reason):
+    add_user(db, 1, UserRole.admin)
+    target = add_user(db, 2, UserRole.business_staff)
+
+    response = client.patch(
+        "/api/v1/admin/accounts/2/status",
+        headers=headers(1),
+        json={"account_status": "suspended", "reason": reason},
+    )
+
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert "reason" in {item["field"] for item in error["fields"]}
+    db.refresh(target)
+    assert target.account_status == AccountStatus.active
+    assert db.scalars(select(StatusHistory)).all() == []
