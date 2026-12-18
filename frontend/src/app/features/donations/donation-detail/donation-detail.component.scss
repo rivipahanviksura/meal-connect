@@ -241,3 +241,7 @@ button:focus-visible {
     width: 100%;
   }
 }
+
+.back-link { display: inline-block; margin: 0 0 16px; color: #166534; font-weight: 600; }
+.back-link:focus-visible { outline: 2px solid #166534; outline-offset: 4px; }
+.donation-information { margin-bottom: 20px; }

@@ -1,7 +1,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Generic, Self, TypeVar
+from typing import Generic, Literal, Self, TypeVar
 
 from pydantic import (
     BaseModel,
@@ -299,5 +299,31 @@ class AdminRequestRecord(BaseModel):
 
 class AdminRequestListResponse(
     AdminListResponse[AdminRequestRecord]
+):
+    pass
+
+
+class AdminHistoryQuery(AdminPaginationQuery):
+    entity_type: Literal[
+        "user_account",
+        "organization",
+        "organization_document",
+    ] | None = None
+
+
+class AdminHistoryRecord(BaseModel):
+    status_history_id: int
+    entity_type: str
+    entity_id: int
+    old_status: str | None
+    new_status: str
+    changed_by_user_id: int
+    changed_by_name: str
+    change_reason: str | None
+    changed_at: datetime
+
+
+class AdminHistoryListResponse(
+    AdminListResponse[AdminHistoryRecord]
 ):
     pass

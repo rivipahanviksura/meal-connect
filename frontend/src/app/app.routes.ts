@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { navigationAccessGuard } from './core/guards/navigation-access.guard';
+import { protectedRoute } from './core/guards/navigation-access.guard';
 
 const unavailableFeature = () =>
   import('./shared/feature-unavailable/feature-unavailable').then((m) => m.FeatureUnavailable);
@@ -26,13 +26,14 @@ export const routes: Routes = [
   // Restaurant protected routes
   {
     path: 'restaurant',
-    canActivate: [navigationAccessGuard(['business_staff'])],
-    canActivateChild: [navigationAccessGuard(['business_staff'])],
+    ...protectedRoute(['business_staff']),
     children: [
       {
         path: 'dashboard',
         title: 'Restaurant Dashboard | Meal Connect',
-        loadComponent: unavailableFeature,
+        loadComponent: () =>
+          import('./features/restaurant-dashboard/dashboard/restaurant-dashboard')
+            .then(m => m.RestaurantDashboard),
       },
       {
         path: 'donations/create',
@@ -53,7 +54,9 @@ export const routes: Routes = [
       {
         path: 'donations',
         title: 'My Donations | Meal Connect',
-        loadComponent: unavailableFeature,
+        loadComponent: () =>
+          import('./features/restaurant-dashboard/my-donations/my-donations')
+            .then(m => m.MyDonations),
       },
       {
         path: 'requests',
@@ -76,13 +79,20 @@ export const routes: Routes = [
   // NGO protected routes
   {
     path: 'ngo',
-    canActivate: [navigationAccessGuard(['ngo_staff'])],
-    canActivateChild: [navigationAccessGuard(['ngo_staff'])],
+    ...protectedRoute(['ngo_staff']),
     children: [
       {
         path: 'dashboard',
         title: 'NGO Dashboard | Meal Connect',
         loadComponent: unavailableFeature,
+      },
+      {
+        path: 'donations/:id',
+        title: 'Donation Details | Meal Connect',
+        loadComponent: () =>
+          import('./features/donations/donation-detail/donation-detail.component').then(
+            (m) => m.DonationDetailComponent,
+          ),
       },
       {
         path: 'donations',
@@ -115,8 +125,7 @@ export const routes: Routes = [
   // Admin protected routes
   {
     path: 'admin',
-    canActivate: [navigationAccessGuard(['admin'])],
-    canActivateChild: [navigationAccessGuard(['admin'])],
+    ...protectedRoute(['admin']),
     children: [
       {
         path: 'dashboard',
@@ -145,7 +154,7 @@ export const routes: Routes = [
       {
         path: 'history',
         pathMatch: 'full',
-        redirectTo: '/admin/dashboard?tab=organizations',
+        redirectTo: '/admin/dashboard?tab=history',
       },
       {
         path: '',
@@ -159,13 +168,15 @@ export const routes: Routes = [
   {
     path: 'organization/profile',
     title: 'Organization Profile | Meal Connect',
-    canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-view')],
-    loadComponent: unavailableFeature,
+    ...protectedRoute(['business_staff', 'ngo_staff'], 'application-view'),
+    loadComponent: () =>
+      import('./features/organization/profile/profile')
+        .then(m => m.Profile),
   },
   {
     path: 'organization/verification',
     title: 'Verification Status | Meal Connect',
-    canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-view')],
+    ...protectedRoute(['business_staff', 'ngo_staff'], 'application-view'),
     loadComponent: () =>
       import('./features/organization-feedback/organization-feedback').then(
         (m) => m.OrganizationFeedback,
@@ -174,7 +185,7 @@ export const routes: Routes = [
   {
     path: 'organization/documents',
     title: 'Documents / Resubmission | Meal Connect',
-    canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-edit')],
+    ...protectedRoute(['business_staff', 'ngo_staff'], 'application-edit'),
     loadComponent: () =>
       import('./features/organization-feedback/organization-feedback').then(
         (m) => m.OrganizationFeedback,

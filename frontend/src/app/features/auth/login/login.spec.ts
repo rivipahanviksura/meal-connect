@@ -3,24 +3,28 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { NavigationSessionService } from '../../../core/services/navigation-session';
 
-import { Login } from './login';
 import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
+import { Login } from './login';
 
 describe('Login', () => {
   let component: Login;
   let fixture: ComponentFixture<Login>;
+  let http: HttpTestingController;
+  let router: Router;
+  let navigationSession: NavigationSessionService;
 
   function flushAccountContext(
     http: HttpTestingController,
-    status: 'pending_verification' | 'rejected',
+    status: 'pending_verification' | 'rejected' | 'verified',
+    token = 'test-access-token',
   ): void {
     const request = http.expectOne({
       method: 'GET',
       url: '/api/v1/auth/me',
     });
 
-    expect(request.request.headers.get('Authorization')).toBe('Bearer test-access-token');
+    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + token);
 
     request.flush({
       data: {
@@ -33,7 +37,11 @@ describe('Login', () => {
         membership_status: 'invited',
         membership_role: 'owner',
         membership_active: false,
-        verification_status: status === 'pending_verification' ? 'pending' : 'rejected',
+        verification_status: {
+          pending_verification: 'pending',
+          rejected: 'rejected',
+          verified: 'approved',
+        }[status],
         application_status: status,
         can_access_organization_features: false,
       },
@@ -49,10 +57,14 @@ describe('Login', () => {
     vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture = TestBed.createComponent(Login);
     component = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
+    navigationSession = TestBed.inject(NavigationSessionService);
     await fixture.whenStable();
   });
   afterEach(() => {
-    TestBed.inject(NavigationSessionService).clear();
+    http.verify();
+    navigationSession.clear();
     vi.restoreAllMocks();
   });
 
@@ -89,6 +101,10 @@ describe('Login', () => {
       expectedMessage: 'Pending Verification. Your application is awaiting admin review.',
     },
     {
+      application: { status: 'verified' },
+      expectedMessage: 'Your organization application has been verified.',
+    },
+    {
       application: {
         status: 'rejected',
         review_note: 'Upload a clearer copy of the registration certificate.',
@@ -96,8 +112,8 @@ describe('Login', () => {
       expectedMessage:
         'Your organization application was rejected. Upload a clearer copy of the registration certificate. Review the feedback and prepare the requested corrections before resubmitting.',
     },
-  ])(
-    'shows $application.status and clears the password after login',
+  ] as const)(
+    'shows $application.status after login and clears the feedback on logout',
     ({ application, expectedMessage }) => {
       const http = TestBed.inject(HttpTestingController);
       const page = fixture.nativeElement as HTMLElement;
@@ -137,10 +153,7 @@ describe('Login', () => {
         },
       });
 
-      flushAccountContext(
-        http,
-        application.status === 'rejected' ? 'rejected' : 'pending_verification',
-      );
+      flushAccountContext(http, application.status);
 
       const applications = http.expectOne({
         method: 'GET',
@@ -164,9 +177,183 @@ describe('Login', () => {
       expect(fixture.componentInstance.form.controls.password.value).toBe('');
       expect(button.disabled).toBe(false);
       expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+
+      TestBed.inject(NavigationSessionService).clear();
+      fixture.detectChanges();
+
+      expect(component.loginMessage()).toBeNull();
+      expect(page.textContent).not.toContain(expectedMessage);
       http.verify();
     },
   );
+
+
+  function startTimedLogin(http: HttpTestingController) {
+    component.form.setValue({
+      email: 'demo@example.com',
+      password: 'ExamplePassword123!',
+    });
+
+    component.submit();
+
+    return http.expectOne({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+    });
+  }
+
+  function timedLoginResponse(
+    expiresIn: number,
+    token = 'test-access-token',
+  ) {
+    return {
+      data: {
+        access_token: token,
+        token_type: 'bearer',
+        expires_in: expiresIn,
+        user: {
+          user_id: 1,
+          email: 'demo@example.com',
+          role: 'ngo_staff',
+        },
+      },
+    };
+  }
+
+  it('counts login and account context delays against session lifetime', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    const start = Date.now();
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 10000);
+    request.flush(timedLoginResponse(60));
+
+    clock.mockReturnValue(start + 20000);
+    flushAccountContext(http, 'pending_verification');
+
+    http.expectOne(
+      '/api/v1/organization-applications/me'
+    ).flush({ data: [] });
+
+    clock.mockReturnValue(start + 59999);
+
+    expect(session.expireSessionIfNeeded()).toBe(false);
+    expect(session.isAuthenticated()).toBe(true);
+
+    clock.mockReturnValue(start + 60000);
+
+    expect(session.expireSessionIfNeeded()).toBe(true);
+    expect(session.accessToken()).toBeNull();
+    expect(session.isAuthenticated()).toBe(false);
+
+    http.verify();
+  });
+
+  it('rejects login responses received after token lifetime', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    const start = Date.now();
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 60000);
+    request.flush(timedLoginResponse(60));
+
+    http.expectNone('/api/v1/auth/me');
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(component.loginError()).toBeTruthy();
+    expect(component.isSubmitting()).toBe(false);
+
+    expect(
+      TestBed.inject(Router).navigateByUrl
+    ).not.toHaveBeenCalled();
+
+    http.verify();
+  });
+
+  it('rejects expiration during account context loading', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    const start = Date.now();
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 10000);
+    request.flush(timedLoginResponse(60));
+
+    clock.mockReturnValue(start + 60000);
+    flushAccountContext(http, 'pending_verification');
+
+    http.expectNone(
+      '/api/v1/organization-applications/me'
+    );
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(component.loginError()).toBeTruthy();
+    expect(component.isSubmitting()).toBe(false);
+
+    expect(
+      TestBed.inject(Router).navigateByUrl
+    ).not.toHaveBeenCalled();
+
+    http.verify();
+  });
+
+  it('rejects a JWT that expires during account context loading', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+
+    const start = Math.floor(Date.now() / 1000) * 1000;
+
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(start);
+
+    const token =
+      'e30.' +
+      btoa(JSON.stringify({ exp: start / 1000 + 15 })) +
+      '.mock';
+
+    const request = startTimedLogin(http);
+
+    clock.mockReturnValue(start + 10000);
+    request.flush(timedLoginResponse(60, token));
+
+    clock.mockReturnValue(start + 15000);
+
+    flushAccountContext(
+      http,
+      'pending_verification',
+      token,
+    );
+
+    http.expectNone(
+      '/api/v1/organization-applications/me'
+    );
+
+    expect(session.session().status).toBe('error');
+    expect(session.accessToken()).toBeNull();
+    expect(component.loginError()).toBeTruthy();
+
+    expect(
+      TestBed.inject(Router).navigateByUrl
+    ).not.toHaveBeenCalled();
+
+    http.verify();
+  });
 
   it('shows the API error and allows another attempt after a 401', () => {
     const http = TestBed.inject(HttpTestingController);
@@ -422,6 +609,142 @@ describe('Login', () => {
 
     expect(page.querySelector('#correction-file')).toBeNull();
 
+    http.verify();
+  });
+
+  it('clears verification feedback and the application context on logout', () => {
+    const http = signInWithRejectedApplication();
+    const page = fixture.nativeElement as HTMLElement;
+    const session = TestBed.inject(NavigationSessionService);
+    const file = new File(['bad file'], 'certificate.txt', { type: 'text/plain' });
+
+    selectCorrection(page, file).click();
+    component.applicationResume.context.set({
+      draft: null,
+      accountType: 'ngo',
+      email: 'demo@example.com',
+      accessToken: 'test-access-token',
+    });
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Your organization application was rejected.');
+    expect(component.correctionError()).toBe('Choose a PDF, JPG or PNG file.');
+
+    session.clear();
+    fixture.detectChanges();
+
+    expect(component.loginMessage()).toBeNull();
+    expect(component.correctionError()).toBeNull();
+    expect(component.correctionMessage()).toBeNull();
+    expect(component.resubmitError()).toBeNull();
+    expect(component.applicationResume.context()).toBeNull();
+    expect(page.textContent).not.toContain('Upload a clearer copy');
+    http.verify();
+  });
+
+  it('keeps feedback for the same account across refresh and temporary failure', () => {
+    const http = signInWithRejectedApplication();
+    fixture.detectChanges();
+    const feedback = component.loginMessage();
+    expect(feedback).toContain('was rejected');
+
+    navigationSession.refreshAccountContext().subscribe();
+    flushAccountContext(http, 'rejected');
+    fixture.detectChanges();
+    expect(component.loginMessage()).toBe(feedback);
+
+    navigationSession.refreshAccountContext().subscribe();
+    http.expectOne('/api/v1/auth/me').flush(null, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(navigationSession.isAuthenticated()).toBe(true);
+    expect(component.loginMessage()).toBe(feedback);
+    expect(component.canResubmit()).toBe(true);
+    http.verify();
+  });
+
+  it('clears verification feedback when the session expires', () => {
+    vi.useFakeTimers();
+    try {
+      const http = signInWithRejectedApplication();
+      const session = TestBed.inject(NavigationSessionService);
+      expect(component.loginMessage()).toContain('was rejected');
+
+      vi.advanceTimersByTime(1800 * 1000);
+      fixture.detectChanges();
+
+      expect(session.session().status).toBe('anonymous');
+      expect(component.loginMessage()).toBeNull();
+      expect(component.canResubmit()).toBe(false);
+      http.verify();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears feedback when a different account replaces the session', () => {
+    const http = signInWithRejectedApplication();
+    const session = TestBed.inject(NavigationSessionService);
+    const previous = session.account()!;
+    expect(component.loginMessage()).toContain('was rejected');
+
+    session.establishSession({ ...previous, userId: 2 }, 'replacement-token', 1800);
+    fixture.detectChanges();
+
+    expect(session.account()?.userId).toBe(2);
+    expect(component.loginMessage()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+    http.verify();
+  });
+
+  it('ignores application feedback from an invalidated session', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    component.form.setValue({ email: 'demo@example.com', password: 'ExamplePassword123!' });
+    component.submit();
+
+    http.expectOne({ method: 'POST', url: '/api/v1/auth/login' }).flush({
+      data: {
+        access_token: 'test-access-token',
+        expires_in: 1800,
+        user: { user_id: 1, email: 'demo@example.com', role: 'ngo_staff' },
+      },
+    });
+    flushAccountContext(http, 'rejected');
+    const applications = http.expectOne('/api/v1/organization-applications/me');
+
+    const previous = session.account()!;
+    session.clear();
+    session.establishSession(previous, 'test-access-token', 1800);
+    applications.flush({
+      data: [{ application_id: 42, status: 'rejected', review_note: 'Old session feedback.' }],
+    });
+    fixture.detectChanges();
+
+    expect(component.loginMessage()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+    expect(session.isAuthenticated()).toBe(true);
+    http.verify();
+  });
+
+  it('ignores a delayed account-context response after logout during login', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const session = TestBed.inject(NavigationSessionService);
+    component.form.setValue({ email: 'demo@example.com', password: 'ExamplePassword123!' });
+    component.submit();
+
+    http.expectOne({ method: 'POST', url: '/api/v1/auth/login' }).flush({
+      data: {
+        access_token: 'test-access-token',
+        expires_in: 1800,
+        user: { user_id: 1, email: 'demo@example.com', role: 'ngo_staff' },
+      },
+    });
+    session.clear();
+    flushAccountContext(http, 'rejected');
+    fixture.detectChanges();
+
+    http.expectNone('/api/v1/organization-applications/me');
+    expect(session.session().status).toBe('anonymous');
+    expect(component.loginMessage()).toBeNull();
     http.verify();
   });
 
@@ -894,4 +1217,628 @@ describe('Login', () => {
 
     http.verify();
   });
+
+
+  // MEAL-86 shared-session profile navigation tests
+
+  let profileRole = 'ngo_staff';
+
+  const profilePage = (): HTMLElement =>
+    fixture.nativeElement as HTMLElement;
+
+  const profileButton = (): HTMLButtonElement | null =>
+    profilePage().querySelector('#view-organization-profile');
+
+  const continueButton = (): HTMLButtonElement | null =>
+    profilePage().querySelector('#continue-application');
+
+  function startProfileLogin(
+    role = 'ngo_staff',
+    password = 'ExamplePassword123!'
+  ): void {
+    profileRole = role;
+
+    component.form.setValue({
+      email: 'Demo@example.com',
+      password,
+    });
+
+    component.submit();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+    }).flush({
+      data: {
+        access_token: 'test-access-token',
+        token_type: 'bearer',
+        expires_in: 1800,
+        user: {
+          user_id: 1,
+          email: 'demo@example.com',
+          role,
+        },
+      },
+    });
+  }
+
+  function flushProfileAccountContext(
+    status: string | null
+  ): void {
+    const isApplicant =
+      profileRole === 'business_staff' ||
+      profileRole === 'ngo_staff';
+
+    const hasApplication =
+      isApplicant && status !== null;
+
+    const verified = status === 'verified';
+
+    const verificationStatus =
+      status === 'pending_verification'
+        ? 'pending'
+        : status === 'verified'
+          ? 'approved'
+          : status === 'draft'
+            ? 'pending'
+            : status;
+
+    http.expectOne({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+    }).flush({
+      data: {
+        user_id: 1,
+        role: profileRole,
+        account_status: 'active',
+        is_active: true,
+        organization_id: hasApplication ? 20 : null,
+        organization_type: hasApplication
+          ? profileRole === 'ngo_staff'
+            ? 'ngo'
+            : 'restaurant'
+          : null,
+        membership_status: hasApplication
+          ? verified ? 'active' : 'invited'
+          : null,
+        membership_role: hasApplication
+          ? 'owner'
+          : null,
+        membership_active: hasApplication && verified,
+        verification_status: hasApplication
+          ? verificationStatus
+          : null,
+        application_status: hasApplication
+          ? status
+          : null,
+        can_access_organization_features:
+          hasApplication && verified,
+      },
+    });
+  }
+
+  function flushProfileApplications(
+    applications: unknown[]
+  ): void {
+    const application = applications[0] as
+      { status?: string } | undefined;
+
+    flushProfileAccountContext(
+      application?.status ?? null
+    );
+
+    const request = http.expectOne({
+      method: 'GET',
+      url: '/api/v1/organization-applications/me',
+    });
+
+    expect(
+      request.request.headers.get('Authorization')
+    ).toBe('Bearer test-access-token');
+
+    request.flush({
+      data: applications,
+      pagination: {
+        page: 1,
+        page_size: 20,
+        total_items: applications.length,
+        total_pages: 1,
+      },
+    });
+
+    fixture.detectChanges();
+  }
+
+  function signInWithRejectedProfile():
+    HttpTestingController {
+    startProfileLogin();
+
+    flushProfileApplications([{
+      application_id: 42,
+      status: 'rejected',
+      review_note:
+        'Upload a clearer copy of the registration certificate.',
+    }]);
+
+    return http;
+  }
+  // MEAL-86 profile navigation tests
+  // ==========================================
+
+  it('hides the profile button before authentication', () => {
+    fixture.detectChanges();
+
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+    expect(continueButton()).toBeNull();
+  });
+
+  it('stores the access token for a business applicant', () => {
+    startProfileLogin('business_staff');
+
+    flushProfileApplications([
+      {
+        application_id: 1,
+        status: 'draft',
+      },
+    ]);
+
+    expect(navigationSession.accessToken()).toBe(
+      'test-access-token'
+    );
+
+    expect(
+      navigationSession.isAuthenticated()
+    ).toBe(true);
+
+    expect(component.canViewProfile()).toBe(true);
+  });
+
+  it('stores the access token for an NGO applicant', () => {
+    startProfileLogin('ngo_staff');
+
+    flushProfileApplications([
+      {
+        application_id: 2,
+        status: 'pending_verification',
+      },
+    ]);
+
+    expect(navigationSession.accessToken()).toBe(
+      'test-access-token'
+    );
+
+    expect(component.canViewProfile()).toBe(true);
+  });
+
+  it('shows only continue application when no application exists', () => {
+    startProfileLogin('business_staff');
+    flushProfileApplications([]);
+
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+    expect(continueButton()).not.toBeNull();
+
+    expect(profilePage().textContent).toContain(
+      'You do not have an organization application yet.'
+    );
+  });
+
+  it('preserves both navigation options for a saved draft', () => {
+    startProfileLogin('business_staff');
+
+    flushProfileApplications([
+      {
+        application_id: 1,
+        status: 'draft',
+        draft_details: {
+          organization_type: 'business',
+          business_subtype: 'restaurant',
+          name: 'MEAL86 Demo Restaurant',
+          registration_number: 'TEST-MEAL86-001',
+          contact_email: 'demo@example.com',
+          address_line: 'Demo Street',
+          city: 'Colombo',
+          representative_name: 'Demo Restaurant',
+        },
+      },
+    ]);
+
+    expect(component.canViewProfile()).toBe(true);
+    expect(profileButton()).not.toBeNull();
+    expect(continueButton()).not.toBeNull();
+
+    expect(profilePage().textContent).toContain(
+      'Your application is saved as a draft.'
+    );
+  });
+
+  it.each([
+    'draft',
+    'pending_verification',
+    'rejected',
+    'suspended',
+  ])(
+    'shows the profile button for %s status',
+    (status) => {
+      startProfileLogin('business_staff');
+
+      flushProfileApplications([
+        {
+          application_id: 1,
+          status,
+        },
+      ]);
+
+      expect(component.canViewProfile()).toBe(true);
+      expect(profileButton()).not.toBeNull();
+    }
+  );
+
+  it.each([
+    'pending_verification',
+    'rejected',
+    'suspended',
+  ])(
+    'does not show the registration resume button for %s status',
+    (status) => {
+      startProfileLogin('business_staff');
+
+      flushProfileApplications([
+        {
+          application_id: 1,
+          status,
+        },
+      ]);
+
+      expect(continueButton()).toBeNull();
+      expect(profileButton()).not.toBeNull();
+    }
+  );
+
+  it.each([
+    ['business_staff', '/restaurant/dashboard'],
+    ['ngo_staff', '/ngo/dashboard'],
+  ])(
+    'preserves verified %s session during dashboard redirect',
+    (role, destination) => {
+      const navigate = vi
+        .spyOn(router, 'navigateByUrl')
+        .mockResolvedValue(true);
+
+      startProfileLogin(role);
+      flushProfileAccountContext('verified');
+
+      http.expectNone({
+        method: 'GET',
+        url: '/api/v1/organization-applications/me',
+      });
+
+      fixture.detectChanges();
+
+      expect(navigate).toHaveBeenCalledWith(
+        destination,
+        { replaceUrl: true }
+      );
+
+      expect(navigationSession.isAuthenticated()).toBe(true);
+      expect(navigationSession.accessToken()).toBe('test-access-token');
+      expect(component.canViewProfile()).toBe(true);
+      expect(continueButton()).toBeNull();
+    }
+  );
+
+  it('navigates to the organization profile using Angular Router', () => {
+    const navigate = vi
+      .spyOn(router, 'navigateByUrl')
+      .mockResolvedValue(true);
+
+    startProfileLogin('business_staff');
+
+    flushProfileApplications([
+      {
+        application_id: 1,
+        status: 'draft',
+      },
+    ]);
+
+    profileButton()!.click();
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+
+    expect(navigate).toHaveBeenCalledWith(
+      '/organization/profile'
+    );
+
+    expect(navigationSession.accessToken()).toBe(
+      'test-access-token'
+    );
+  });
+
+  it('preserves registration navigation when no application exists', () => {
+    const navigate = vi
+      .spyOn(router, 'navigateByUrl')
+      .mockResolvedValue(true);
+
+    startProfileLogin('business_staff');
+    flushProfileApplications([]);
+
+    continueButton()!.click();
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+
+    expect(navigate).toHaveBeenCalledWith(
+      '/register'
+    );
+  });
+
+  it('prevents profile navigation without an authenticated session', () => {
+    const navigate = vi
+      .spyOn(router, 'navigateByUrl')
+      .mockResolvedValue(true);
+
+    component.viewOrganizationProfile();
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('prevents profile navigation when no application exists', () => {
+    const navigate = vi
+      .spyOn(router, 'navigateByUrl')
+      .mockResolvedValue(true);
+
+    startProfileLogin('business_staff');
+    flushProfileApplications([]);
+
+    component.viewOrganizationProfile();
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('hides the profile button when the session is cleared', () => {
+    startProfileLogin('business_staff');
+
+    flushProfileApplications([
+      {
+        application_id: 1,
+        status: 'draft',
+      },
+    ]);
+
+    expect(profileButton()).not.toBeNull();
+
+    navigationSession.clear();
+    fixture.detectChanges();
+
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+  });
+
+  it('does not expose the organization profile for an admin login', () => {
+    startProfileLogin('admin');
+    flushProfileAccountContext(null);
+
+    http.expectNone({
+      method: 'GET',
+      url: '/api/v1/organization-applications/me',
+    });
+
+    fixture.detectChanges();
+
+    expect(navigationSession.isAdmin()).toBe(true);
+    expect(navigationSession.accessToken()).toBe('test-access-token');
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+    expect(continueButton()).toBeNull();
+  });
+
+  it('clears the profile session when loading applications fails', () => {
+    startProfileLogin('business_staff');
+    flushProfileAccountContext('draft');
+
+    http.expectOne({
+      method: 'GET',
+      url: '/api/v1/organization-applications/me',
+    }).flush(
+      {
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: 'Unable to load applications.',
+          fields: [],
+        },
+      },
+      {
+        status: 500,
+        statusText: 'Internal Server Error',
+      }
+    );
+
+    fixture.detectChanges();
+
+    expect(navigationSession.accessToken()).toBeNull();
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+
+    expect(component.loginError()).toBe(
+      'You signed in, but we could not load your application status. Please try again.'
+    );
+  });
+
+  it('clears the previous profile session on a new login attempt', () => {
+    startProfileLogin('business_staff');
+
+    flushProfileApplications([
+      {
+        application_id: 1,
+        status: 'draft',
+      },
+    ]);
+
+    expect(profileButton()).not.toBeNull();
+
+    component.form.setValue({
+      email: 'another@example.com',
+      password: 'WrongPassword123!',
+    });
+
+    component.submit();
+    fixture.detectChanges();
+
+    expect(navigationSession.accessToken()).toBeNull();
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+    }).flush(
+      {
+        error: {
+          code: 'INVALID_CREDENTIALS',
+          message: 'Invalid email or password.',
+          fields: [],
+        },
+      },
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+      }
+    );
+
+    fixture.detectChanges();
+
+    expect(profileButton()).toBeNull();
+  });
+
+  it.each([
+    'isSubmitting',
+    'isResubmitting',
+    'isUploadingCorrection',
+  ] as const)(
+    'disables profile navigation while %s is active',
+    (busyState) => {
+      const navigate = vi
+        .spyOn(router, 'navigateByUrl')
+        .mockResolvedValue(true);
+
+      startProfileLogin('business_staff');
+
+      flushProfileApplications([
+        {
+          application_id: 1,
+          status: 'draft',
+        },
+      ]);
+
+      component[busyState].set(true);
+      fixture.detectChanges();
+
+      expect(profileButton()?.disabled).toBe(true);
+
+      component.viewOrganizationProfile();
+
+      expect(navigate).not.toHaveBeenCalled();
+
+      component[busyState].set(false);
+      fixture.detectChanges();
+
+      expect(profileButton()?.disabled).toBe(false);
+    }
+  );
+
+  it('clears profile access after a correction upload returns 401', () => {
+    signInWithRejectedProfile();
+
+    const file = new File(
+      ['corrected certificate'],
+      'certificate.pdf',
+      {
+        type: 'application/pdf',
+      }
+    );
+
+    selectCorrection(profilePage(), file).click();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/documents',
+    }).flush(
+      {
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Session expired.',
+          fields: [],
+        },
+      },
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+      }
+    );
+
+    fixture.detectChanges();
+
+    expect(navigationSession.accessToken()).toBeNull();
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+  });
+
+  it('clears profile access after resubmission returns 401', () => {
+    signInWithRejectedProfile();
+
+    component.resubmit();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/resubmit',
+    }).flush(
+      {
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Session expired.',
+          fields: [],
+        },
+      },
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+      }
+    );
+
+    fixture.detectChanges();
+
+    expect(navigationSession.accessToken()).toBeNull();
+    expect(component.canViewProfile()).toBe(false);
+    expect(profileButton()).toBeNull();
+    expect(component.canResubmit()).toBe(false);
+  });
+
+  it('preserves profile access after successful resubmission', () => {
+    signInWithRejectedProfile();
+
+    component.resubmit();
+
+    http.expectOne({
+      method: 'POST',
+      url: '/api/v1/organization-applications/42/resubmit',
+    }).flush({
+      data: {
+        status: 'pending_verification',
+      },
+    });
+
+    fixture.detectChanges();
+
+    flushProfileAccountContext('pending_verification');
+    fixture.detectChanges();
+    expect(component.canViewProfile()).toBe(true);
+    expect(profileButton()).not.toBeNull();
+    expect(component.canResubmit()).toBe(false);
+
+    expect(component.loginMessage()).toContain(
+      'Pending Verification'
+    );
+  });
+
 });

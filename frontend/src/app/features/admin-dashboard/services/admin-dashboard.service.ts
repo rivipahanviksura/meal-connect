@@ -16,6 +16,8 @@ import {
   AdminDocumentReviewPayload,
   AdminDonationQuery,
   AdminDonationRecord,
+  AdminHistoryQuery,
+  AdminHistoryRecord,
   AdminListResponse,
   AdminOrganizationQuery,
   AdminOrganizationRecord,
@@ -268,6 +270,26 @@ export class AdminDashboardService {
           params,
         })
         .pipe(catchError((err: HttpErrorResponse) => this.handleError(err))),
+    );
+  }
+
+  getHistory(
+    query: AdminHistoryQuery = {},
+  ): Observable<AdminListResponse<AdminHistoryRecord>> {
+
+    const params = this.buildQueryParams(query);
+
+    return this.authenticatedRequest((headers) =>
+      this.http
+        .get<AdminListResponse<AdminHistoryRecord>>(
+          `${this.adminBaseUrl}/history`,
+          { headers, params },
+        )
+        .pipe(
+          catchError((err: HttpErrorResponse) =>
+            this.handleError(err),
+          ),
+        ),
     );
   }
 

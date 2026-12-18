@@ -548,3 +548,385 @@ def test_resubmission_preserves_organization_and_previous_evidence(db):
 
     assert original_content.content == FIRST_EVIDENCE
     assert corrected_content.content == CORRECTED_EVIDENCE
+
+@pytest.fixture
+def application_http(db, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from app.core.security import create_access_token
+    from app.db.session import get_db
+    from app.main import app
+
+    def override_db():
+        yield db
+
+    def headers(user_id):
+        return {"Authorization": f"Bearer {create_access_token(user_id)}"}
+
+    monkeypatch.setattr(settings, "secret_key", SecretStr("meal12-test-signing-key-for-local-qa"))
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+    with TestClient(app) as client:
+        yield client, headers
+
+
+@pytest.mark.parametrize(
+    ("kind", "role"),
+    [("restaurant", UserRole.business_staff), ("ngo", UserRole.ngo_staff)],
+)
+def test_draft_update_preserves_application_membership_and_evidence(db, application_http, kind, role):
+    client, headers = application_http
+    owner = create_applicant(db, role)
+    original = make_application(kind)
+    collection = "/api/v1/organization-applications"
+
+    created = client.post(collection, json=original.model_dump(mode="json"), headers=headers(owner))
+    assert created.status_code == 201, created.text
+    application_id = created.json()["data"]["application_id"]
+    application_url = f"{collection}/{application_id}"
+    document = upload_test_evidence(db, owner, application_id, FIRST_EVIDENCE)
+    initial_counts = (count_rows(db, Organization), count_rows(db, OrganizationMembership))
+
+    revised = original.model_dump(mode="json")
+    revised["address_line"] = "Corrected draft address"
+    for _ in range(2):
+        updated = client.put(application_url, json=revised, headers=headers(owner))
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["data"] == {
+            "application_id": application_id,
+            "organization_id": application_id,
+            "status": "draft",
+        }
+    assert (count_rows(db, Organization), count_rows(db, OrganizationMembership)) == initial_counts
+    own = client.get(f"{collection}/me", headers=headers(owner))
+    assert own.status_code == 200, own.text
+    details = own.json()["data"][0]
+    assert details["draft_details"]["address_line"] == revised["address_line"]
+    assert details["organization_details"] is not None
+    assert details["organization_details"]["address_line"] == revised["address_line"]
+    assert details["organization_details"]["contact_email"] == revised["contact_email"]
+    assert [row["document_id"] for row in details["documents"]] == [document.document_id]
+
+    if kind == "restaurant":
+        incomplete = client.post(f"{application_url}/submit", headers=headers(owner))
+        assert incomplete.status_code == 422, incomplete.text
+        assert incomplete.json()["error"]["code"] == "VALIDATION_ERROR"
+        for document_type in ("food_premises_certificate", "trade_licence"):
+            saved = client.post(
+                f"{application_url}/documents",
+                headers=headers(owner),
+                data={"document_type": document_type},
+                files={"file": ("certificate.pdf", FIRST_EVIDENCE, "application/pdf")},
+            )
+            assert saved.status_code == 201, saved.text
+
+    submitted = client.post(f"{application_url}/submit", headers=headers(owner))
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["data"]["status"] == "pending_verification"
+    assert get_submission_records(db, application_id)[0].snapshot["details"]["address_line"] == revised["address_line"]
+
+    # Profile details remain available after submission.
+    pending = client.get(
+        f"{collection}/me",
+        headers=headers(owner),
+    )
+    assert pending.status_code == 200, pending.text
+
+    pending_details = pending.json()["data"][0]
+
+    assert pending_details["status"] == "pending_verification"
+    assert pending_details["draft_details"] is None
+    assert pending_details["organization_details"]["address_line"] == revised["address_line"]
+    assert pending_details["organization_details"]["contact_email"] == revised["contact_email"]
+
+    # Another applicant must not receive the owner's profile.
+    other_applicant = create_applicant(db, role)
+
+    other_response = client.get(
+        f"{collection}/me",
+        headers=headers(other_applicant),
+    )
+
+    assert other_response.status_code == 200
+    assert other_response.json()["data"] == []
+    membership = db.scalar(select(OrganizationMembership).where(OrganizationMembership.user_id == owner))
+    assert membership.member_status == MemberStatus.invited
+    locked = client.put(application_url, json=revised, headers=headers(owner))
+    assert locked.status_code == 409, locked.text
+    assert locked.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
+
+
+def test_draft_update_rejects_unauthorized_and_privileged_payloads(db, application_http):
+    client, headers = application_http
+    owner, application_id = create_test_draft(db)
+    stranger = create_applicant(db, UserRole.ngo_staff)
+    application_url = f"/api/v1/organization-applications/{application_id}"
+    revised = make_application("ngo").model_dump(mode="json")
+
+    denied = client.put(application_url, json=revised)
+    assert denied.status_code == 401
+    assert denied.json()["error"]["code"] == "AUTH_REQUIRED"
+
+    denied = client.put(application_url, json=revised, headers=headers(stranger))
+    assert denied.status_code == 404
+    assert denied.json()["error"]["code"] == "NOT_FOUND"
+
+    denied = client.put(
+        application_url,
+        json=make_application("restaurant").model_dump(mode="json"),
+        headers=headers(owner),
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "FORBIDDEN"
+
+    denied = client.put(
+        application_url,
+        json={**revised, "verification_status": "approved", "role": "admin"},
+        headers=headers(owner),
+    )
+    assert denied.status_code == 422
+    assert denied.json()["error"]["code"] == "VALIDATION_ERROR"
+    organization = db.get(Organization, application_id)
+    assert organization.name != revised["name"]
+    assert organization.verification_status == VerificationStatus.pending
+
+
+def test_draft_update_duplicate_registration_rolls_back(db, application_http):
+    client, headers = application_http
+    _, taken_id = create_test_draft(db)
+    owner, application_id = create_test_draft(db)
+    taken = db.get(Organization, taken_id)
+    original = db.get(Organization, application_id)
+    original_name = original.name
+    original_registration = original.registration_number
+    url = f"/api/v1/organization-applications/{application_id}"
+
+    revised = make_application("ngo", taken.registration_number).model_dump(mode="json")
+    conflict = client.put(url, json=revised, headers=headers(owner))
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["error"]["code"] == "ALREADY_EXISTS"
+
+    db.expire_all()
+    assert original.name == original_name
+    assert original.registration_number == original_registration
+    revised["registration_number"] = original_registration
+    retry = client.put(url, json=revised, headers=headers(owner))
+    assert retry.status_code == 200, retry.text
+    db.expire_all()
+    assert original.name == revised["name"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "role"),
+    [
+        ("restaurant", UserRole.business_staff),
+        ("bakery", UserRole.business_staff),
+        ("ngo", UserRole.ngo_staff),
+    ],
+)
+def test_rejected_application_field_corrections(
+    db,
+    application_http,
+    kind,
+    role,
+):
+    client, headers = application_http
+
+    owner = create_applicant(db, role)
+    original = make_application(kind)
+
+    draft = create_application_draft(
+        db,
+        owner,
+        original,
+    )
+
+    application_id = draft.application_id
+    collection = "/api/v1/organization-applications"
+    url = f"{collection}/{application_id}"
+    correction_url = f"{url}/corrections"
+
+    revised = original.model_dump(mode="json")
+    revised["address_line"] = "Corrected registration address"
+
+    # The corrections endpoint must reject draft applications.
+    response = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(owner),
+    )
+    assert response.status_code == 409, response.text
+
+    first_document = upload_test_evidence(
+        db,
+        owner,
+        application_id,
+        FIRST_EVIDENCE,
+    )
+
+    if kind != "ngo":
+        for document_type in (
+            "food_premises_certificate",
+            "trade_licence",
+        ):
+            uploaded = client.post(
+                f"{url}/documents",
+                headers=headers(owner),
+                data={"document_type": document_type},
+                files={
+                    "file": (
+                        "certificate.pdf",
+                        FIRST_EVIDENCE,
+                        "application/pdf",
+                    )
+                },
+            )
+            assert uploaded.status_code == 201, uploaded.text
+
+    submitted = client.post(
+        f"{url}/submit",
+        headers=headers(owner),
+    )
+    assert submitted.status_code == 200, submitted.text
+
+    # Pending applications must remain read-only.
+    pending = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(owner),
+    )
+    assert pending.status_code == 409, pending.text
+
+    # Prepare a rejected application for correction testing.
+    organization = db.get(Organization, application_id)
+    organization.verification_status = VerificationStatus.rejected
+    organization.verified_by_user_id = owner
+    organization.verified_at = datetime.now(timezone.utc)
+    db.commit()
+
+    previous = get_submission_records(db, application_id)
+
+    assert len(previous) == 1
+
+    original_snapshot = previous[0].snapshot
+    submitted_at = organization.submitted_at
+
+    # Another applicant must not edit this organization.
+    other = create_applicant(db, role)
+
+    forbidden = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(other),
+    )
+    assert forbidden.status_code == 404, forbidden.text
+
+    # Privileged fields cannot be supplied by an applicant.
+    privileged = client.put(
+        correction_url,
+        json={
+            **revised,
+            "verification_status": "approved",
+        },
+        headers=headers(owner),
+    )
+    assert privileged.status_code == 422, privileged.text
+
+    # Applicants cannot switch restaurant/bakery category.
+    if kind != "ngo":
+        different_type = {
+            **revised,
+            "business_subtype": (
+                "bakery" if kind == "restaurant"
+                else "restaurant"
+            ),
+        }
+
+        blocked = client.put(
+            correction_url,
+            json=different_type,
+            headers=headers(owner),
+        )
+        assert blocked.status_code == 403, blocked.text
+
+    # Save a permitted field correction.
+    corrected = client.put(
+        correction_url,
+        json=revised,
+        headers=headers(owner),
+    )
+
+    assert corrected.status_code == 200, corrected.text
+
+    assert corrected.json()["data"] == {
+        "application_id": application_id,
+        "organization_id": application_id,
+        "status": "rejected",
+    }
+
+    db.expire_all()
+    organization = db.get(Organization, application_id)
+
+    assert organization.address_line == revised["address_line"]
+    assert organization.submitted_at == submitted_at
+    assert organization.verification_status == VerificationStatus.rejected
+
+    # Persisted profile details reflect the correction.
+    profile = client.get(
+        f"{collection}/me",
+        headers=headers(owner),
+    )
+
+    assert profile.status_code == 200, profile.text
+
+    data = profile.json()["data"][0]
+
+    assert data["status"] == "rejected"
+    assert data["draft_details"] is None
+    assert data["organization_details"]["address_line"] == revised["address_line"]
+
+    # The original submission snapshot must remain unchanged.
+    records = get_submission_records(db, application_id)
+
+    assert len(records) == 1
+    assert records[0].snapshot == original_snapshot
+
+    # Option A: Field edits alone must not enable resubmission.
+    resubmit = client.post(
+        f"{url}/resubmit",
+        headers=headers(owner),
+    )
+
+    assert resubmit.status_code == 422, resubmit.text
+
+    # Upload corrected evidence before resubmission.
+    corrected_document = upload_test_evidence(
+        db,
+        owner,
+        application_id,
+        CORRECTED_EVIDENCE,
+    )
+
+    resubmit = client.post(
+        f"{url}/resubmit",
+        headers=headers(owner),
+    )
+
+    assert resubmit.status_code == 200, resubmit.text
+    assert resubmit.json()["data"]["status"] == "pending_verification"
+
+    records = get_submission_records(db, application_id)
+
+    assert len(records) == 2
+    assert records[0].snapshot == original_snapshot
+
+    assert records[1].snapshot["details"]["address_line"] == revised["address_line"]
+
+    assert records[1].snapshot["document_ids"]["registration_certificate"] == (
+        corrected_document.document_id
+    )
+
+    assert db.get(
+        OrganizationDocumentContent,
+        first_document.document_id,
+    ).content == FIRST_EVIDENCE
