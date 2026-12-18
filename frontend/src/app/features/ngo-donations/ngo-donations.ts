@@ -18,7 +18,7 @@ type LoadState =
 // Identify the eligible session that owns a request and its results.
 type BrowseSession = {
   token: string;
-  credentialVersion: number;
+  sessionGeneration: number;
   userId: number;
   organizationId: number | null | undefined;
 };
@@ -45,7 +45,7 @@ export class NgoDonations {
 
       return {
         token,
-        credentialVersion: this.session.credentialVersion(),
+        sessionGeneration: this.session.sessionGeneration(),
         userId: account.userId,
         organizationId: account.organizationId,
       };
@@ -53,7 +53,7 @@ export class NgoDonations {
     {
       equal: (previous, current) =>
         previous?.token === current?.token &&
-        previous?.credentialVersion === current?.credentialVersion &&
+        previous?.sessionGeneration === current?.sessionGeneration &&
         previous?.userId === current?.userId &&
         previous?.organizationId === current?.organizationId,
     },

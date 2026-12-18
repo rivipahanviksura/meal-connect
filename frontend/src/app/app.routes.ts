@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { navigationAccessGuard } from './core/guards/navigation-access.guard';
+import { protectedRoute } from './core/guards/navigation-access.guard';
 
 const unavailableFeature = () =>
   import('./shared/feature-unavailable/feature-unavailable').then((m) => m.FeatureUnavailable);
@@ -17,7 +17,6 @@ export const routes: Routes = [
     title: 'Login | Meal Connect',
     loadComponent: () => import('./features/auth/login/login').then((m) => m.Login),
   },
-
   {
     path: 'register',
     title: 'Register | Meal Connect',
@@ -27,8 +26,7 @@ export const routes: Routes = [
   // Restaurant protected routes
   {
     path: 'restaurant',
-    canActivate: [navigationAccessGuard(['business_staff'])],
-    canActivateChild: [navigationAccessGuard(['business_staff'])],
+    ...protectedRoute(['business_staff']),
     children: [
       {
         path: 'dashboard',
@@ -81,8 +79,7 @@ export const routes: Routes = [
   // NGO protected routes
   {
     path: 'ngo',
-    canActivate: [navigationAccessGuard(['ngo_staff'])],
-    canActivateChild: [navigationAccessGuard(['ngo_staff'])],
+    ...protectedRoute(['ngo_staff']),
     children: [
       {
         path: 'dashboard',
@@ -130,8 +127,7 @@ export const routes: Routes = [
   // Admin protected routes
   {
     path: 'admin',
-    canActivate: [navigationAccessGuard(['admin'])],
-    canActivateChild: [navigationAccessGuard(['admin'])],
+    ...protectedRoute(['admin']),
     children: [
       {
         path: 'dashboard',
@@ -174,12 +170,7 @@ export const routes: Routes = [
   {
     path: 'organization/profile',
     title: 'Organization Profile | Meal Connect',
-    canActivate: [
-      navigationAccessGuard(
-        ['business_staff', 'ngo_staff'],
-        'application-view'
-      ),
-    ],
+    ...protectedRoute(['business_staff', 'ngo_staff'], 'application-view'),
     loadComponent: () =>
       import('./features/organization/profile/profile')
         .then(m => m.Profile),
@@ -187,7 +178,7 @@ export const routes: Routes = [
   {
     path: 'organization/verification',
     title: 'Verification Status | Meal Connect',
-    canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-view')],
+    ...protectedRoute(['business_staff', 'ngo_staff'], 'application-view'),
     loadComponent: () =>
       import('./features/organization-feedback/organization-feedback').then(
         (m) => m.OrganizationFeedback,
@@ -196,7 +187,7 @@ export const routes: Routes = [
   {
     path: 'organization/documents',
     title: 'Documents / Resubmission | Meal Connect',
-    canActivate: [navigationAccessGuard(['business_staff', 'ngo_staff'], 'application-edit')],
+    ...protectedRoute(['business_staff', 'ngo_staff'], 'application-edit'),
     loadComponent: () =>
       import('./features/organization-feedback/organization-feedback').then(
         (m) => m.OrganizationFeedback,

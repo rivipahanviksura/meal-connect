@@ -1,0 +1,96 @@
+name: Backend PostgreSQL regression
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-regression.yml'
+  push:
+    branches: [develop, 'fix/meal-138-history-review']
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql+psycopg://meal138:meal138-ci-local@127.0.0.1:55448/meal_connect_test
+      SECRET_KEY: meal138-ci-disposable-signing-key-0123456789abcdef
+      MEAL22_POSTGRES: '1'
+      MEAL95_TEST_DATABASE_URL: postgresql+psycopg://meal138:meal138-ci-local@127.0.0.1:55448/meal_connect_test
+      MEAL106_TEST_DATABASE_URL: postgresql+psycopg://meal138:meal138-ci-local@127.0.0.1:55448/meal_connect_test
+      MEAL221_TEST_DATABASE_URL: postgresql+psycopg://meal138:meal138-ci-local@127.0.0.1:55448/meal_connect_test
+      MEAL85_TEST_DATABASE_URL: postgresql+psycopg://meal138:meal138-ci-local@127.0.0.1:55448/meal85_current
+      MEAL85_UPGRADE_TEST_DATABASE_URL: postgresql+psycopg://meal138:meal138-ci-local@127.0.0.1:55448/meal85_legacy
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      # Host networking is required because several integration fixtures
+      # verify the actual database server address is loopback.
+      - name: Start disposable PostgreSQL
+        run: |
+          docker run --detach --name meal138-postgres --network host \
+            --env POSTGRES_DB=meal_connect_test \
+            --env POSTGRES_USER=meal138 \
+            --env POSTGRES_PASSWORD=meal138-ci-local \
+            postgres:17 -c listen_addresses=127.0.0.1 -c port=55448
+          timeout 60s bash -c '
+            until docker exec meal138-postgres pg_isready -h 127.0.0.1 -p 55448 -U meal138 -d meal_connect_test; do
+              sleep 1
+            done
+          '
+      - name: Migrate test database
+        run: python -m alembic upgrade head
+      - name: Prepare isolated MEAL-85 migration fixtures
+        run: |
+          docker exec meal138-postgres createdb -p 55448 -U meal138 meal85_current
+          docker exec meal138-postgres createdb -p 55448 -U meal138 meal85_legacy
+          DATABASE_URL="$MEAL85_TEST_DATABASE_URL" python -m alembic upgrade 57cacefc56a2
+          DATABASE_URL="$MEAL85_UPGRADE_TEST_DATABASE_URL" python -m alembic upgrade e721c958e76a
+          docker exec -i meal138-postgres psql -p 55448 -U meal138 -d meal85_current -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO organizations (name, type, registration_number, contact_email, address_line, city)
+          VALUES ('CI restaurant', 'restaurant', 'CI-DUP-REG', 'restaurant@example.test', 'CI Road', 'Colombo'),
+                 ('CI bakery', 'bakery', 'CI-DUP-REG', 'bakery@example.test', 'CI Road', 'Colombo');
+          SQL
+          docker exec -i meal138-postgres psql -p 55448 -U meal138 -d meal85_legacy -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO users (first_name, last_name, email, password_hash, role)
+          VALUES ('CI', 'Legacy', 'legacy@example.test', 'fixture-only', 'business_staff');
+          INSERT INTO organizations (name, type, contact_email, address_line, city)
+          VALUES ('CI legacy restaurant', 'restaurant', 'legacy-restaurant@example.test', 'CI Road', 'Colombo'),
+                 ('CI legacy bakery', 'bakery', 'legacy-bakery@example.test', 'CI Road', 'Colombo');
+          INSERT INTO organization_memberships (organization_id, user_id, membership_role, member_status)
+          SELECT organization_id, user_id, 'owner', 'active'
+          FROM organizations CROSS JOIN users
+          WHERE users.email = 'legacy@example.test';
+          SQL
+      - name: Run MEAL-138 PostgreSQL integration tests
+        run: python -m pytest -q tests/test_status_history_persistence.py --junitxml=meal138-results.xml
+      - name: Require MEAL-138 tests to run without skips
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse("meal138-results.xml").getroot().findall(".//testcase")
+          skipped = [case.get("name") for case in cases if case.find("skipped") is not None]
+          if not cases or skipped:
+              raise SystemExit(f"Status history tests skipped or missing: {skipped}")
+          print(f"Verified {len(cases)} MEAL-138 cases with zero skips.")
+          PY
+      - name: Run complete backend regression suite
+        run: python -m pytest -q -rs --tb=short
+      - name: Stop disposable PostgreSQL
+        if: ${{ always() }}
+        run: docker rm --force meal138-postgres
