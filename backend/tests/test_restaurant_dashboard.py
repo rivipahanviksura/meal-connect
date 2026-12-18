@@ -292,7 +292,7 @@ def test_list_only_returns_owned_donations(client, records):
     assert len(payload["data"]) == 7
     assert payload["pagination"]["total_items"] == 7
     assert payload["data"][0]["remaining_quantity"] == "10.00"
-    assert payload["data"][2]["remaining_quantity"] == "5.00"
+    assert payload["data"][4]["remaining_quantity"] == "5.00"
 
     assert all(
         record["organization_id"] == 10
