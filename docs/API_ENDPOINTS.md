@@ -164,7 +164,16 @@ The **user-facing registration is one wizard** (choose Restaurant or NGO → acc
 | `POST` | `/organization-applications/{application_id}/resubmit` | Owning applicant after rejection | Corrected fields through the corrections endpoint when needed; corrected verification evidence remains mandatory | `200` pending verification; preserve previous decision/audit trail |
 | `GET` | `/admin/organization-applications` | Admin | `status?`, pagination | `200` paginated review queue, no public document URLs |
 | `GET` | `/admin/organization-applications/{application_id}/documents/{document_id}` | Admin | — | `200` authenticated document streaming, restrictive headers, no public/static URL |
-| `POST` | `/admin/organization-applications/{application_id}/decision` | Admin | `decision: approved|rejected`, `review_note` (required when rejected) | `200` approval/rejection result; update verification/history and organization-membership authorization **transactionally**; never elevate role from a client field |
+| `POST` | `/admin/organization-applications/{application_id}/decision` | Admin | `decision: approved|rejected|request_corrections`, `review_note` (required, 10–2000 characters) | `200` approval/rejection result; update verification/history and organization-membership authorization **transactionally**; never elevate role from a client field |
+
+**Implemented admin text validation (MEAL-218).** Application rejection and
+correction requests use `reason` (10–2000 characters); application decisions
+and document reviews use `review_note` (10–2000 characters).
+Account moderation at `PATCH /api/v1/admin/accounts/{account_id}/status`
+uses `reason` (10–2000 characters). These inputs are stripped of surrounding
+whitespace and must not contain a NUL (U+0000) character. Invalid values return
+`422 VALIDATION_ERROR` with the offending field, before any moderation or
+verification service mutation.
 
 **Example: create application** (after account registration and login):
 
