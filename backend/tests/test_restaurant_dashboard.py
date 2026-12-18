@@ -246,13 +246,13 @@ def test_invalid_membership_role(db, owner, client, endpoint):
 
 
 @pytest.mark.parametrize("endpoint", ENDPOINTS)
-def test_bakery_permission_reused(db, owner, client, endpoint):
+def test_bakery_is_not_authorized_for_restaurant_dashboard(db, owner, client, endpoint):
     organization = db.get(Organization, 10)
     organization.type = OrganizationType.bakery
     db.commit()
 
     response = client.get(endpoint, headers=headers())
-    assert response.status_code == 200
+    assert response.status_code == 403
 
 
 def test_dashboard_statistics_are_organization_scoped(client, records):
@@ -263,6 +263,12 @@ def test_dashboard_statistics_are_organization_scoped(client, records):
     data = response.json()["data"]
 
     assert data["total"] == 7
+    assert data["active"] == 3
+    assert len(response.json()["recent_donations"]) == 5
+    assert all(
+        item["organization_id"] == 10
+        for item in response.json()["recent_donations"]
+    )
 
     for status in DonationStatus:
         assert data[status.value] == 1
@@ -285,6 +291,8 @@ def test_list_only_returns_owned_donations(client, records):
 
     assert len(payload["data"]) == 7
     assert payload["pagination"]["total_items"] == 7
+    assert payload["data"][0]["remaining_quantity"] == "10.00"
+    assert payload["data"][4]["remaining_quantity"] == "5.00"
 
     assert all(
         record["organization_id"] == 10
@@ -343,6 +351,7 @@ def test_pagination(client, records):
     {"page_size": 0},
     {"page_size": 101},
     {"status": "unsupported"},
+    {"sort": "organization_id"},
     {"organization_id": 20},
     {"unknown_parameter": "test"},
     {"page": 2**63 + 1, "page_size": 100},
@@ -355,6 +364,20 @@ def test_invalid_query_parameters(client, owner, params):
     )
 
     assert response.status_code == 422
+
+
+def test_sorting_by_pickup_deadline(client, records):
+    response = client.get(
+        DONATIONS,
+        headers=headers(),
+        params={"sort": "pickup_deadline"},
+    )
+
+    assert response.status_code == 200
+    deadlines = [
+        record["pickup_deadline"] for record in response.json()["data"]
+    ]
+    assert deadlines == sorted(deadlines)
 
 
 def test_out_of_range_page(client, records):
@@ -377,6 +400,7 @@ def test_empty_dashboard(client, owner):
         value == 0
         for value in response.json()["data"].values()
     )
+    assert response.json()["recent_donations"] == []
 
 
 def test_empty_listing(client, owner):

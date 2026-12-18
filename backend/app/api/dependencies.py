@@ -184,6 +184,20 @@ def get_current_organization(
     return organization
 
 
+def get_current_restaurant_organization(
+    organization: Organization = Depends(get_current_organization),
+) -> Organization:
+    """Require an approved Restaurant organization (not a bakery or NGO)."""
+    if organization.type != OrganizationType.restaurant:
+        raise APIException(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Only verified Restaurant organizations can access this resource.",
+        )
+
+    return organization
+
+
 def get_current_donation(
     donation_id: int,
     organization: Organization = Depends(get_current_organization),
