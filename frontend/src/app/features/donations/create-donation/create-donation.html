@@ -1,0 +1,528 @@
+
+<main class="donation-page">
+  <header class="page-header">
+    <p class="eyebrow">Surplus food listings</p>
+
+    <h1>Create a food donation</h1>
+
+    <p>
+      Share clear, accurate details so an NGO can
+      assess and collect your surplus food safely.
+    </p>
+  </header>
+
+  @if (errorMessage()) {
+    <div class="feedback error" role="alert">
+      {{ errorMessage() }}
+    </div>
+  }
+
+  @if (successMessage()) {
+    <div class="feedback success" role="status">
+      {{ successMessage() }}
+    </div>
+  }
+
+  <form
+    [formGroup]="form"
+    (ngSubmit)="saveDraft()"
+    novalidate
+  >
+    @if (isDraftSaved()) {
+      <div
+        class="status-notice draft-notice"
+        role="status"
+      >
+        <strong>
+          Draft saved · Donation #{{ donation()?.donation_id }}
+        </strong>
+
+        <span>
+          Your saved details are locked.
+          Publish this saved version when ready.
+        </span>
+      </div>
+    }
+
+    @if (isPublished()) {
+      <div
+        class="status-notice published-notice"
+        role="status"
+      >
+        <strong>
+          Donation published ·
+          Donation #{{ donation()?.donation_id }}
+        </strong>
+
+        <span>
+          {{ publishedAvailabilityMessage() }}
+        </span>
+      </div>
+    }
+
+    <p class="required-guidance">
+      Fields marked with an asterisk (*) are required.
+      Other fields are optional.
+    </p>
+
+    <fieldset
+      class="donation-fields"
+      [disabled]="
+        saving() ||
+        publishing() ||
+        isDraftSaved() ||
+        isPublished()
+      "
+    >
+      <!-- Food details -->
+      <section
+        class="form-section"
+        aria-labelledby="food-heading"
+      >
+        <h2 id="food-heading">Food details</h2>
+
+        <div class="field">
+          <label for="title">
+            Donation title
+            <span aria-hidden="true">*</span>
+          </label>
+
+          <input
+            id="title"
+            type="text"
+            formControlName="title"
+            maxlength="180"
+            required
+            placeholder="e.g. Fresh vegetable rice packets"
+            [attr.aria-describedby]="describedBy('title')"
+            [attr.aria-invalid]="!!fieldError('title')"
+          />
+
+          <small id="title-help">
+            Use a short, descriptive name
+            (up to 180 characters).
+          </small>
+
+          @if (fieldError('title'); as error) {
+            <span id="title-error" class="field-error">
+              {{ error }}
+            </span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="category">
+            Food category
+            <span aria-hidden="true">*</span>
+          </label>
+
+          <select
+            id="category"
+            formControlName="category"
+            required
+            [attr.aria-describedby]="describedBy('category')"
+            [attr.aria-invalid]="!!fieldError('category')"
+          >
+            <option value="">Select a category</option>
+
+            @for (category of categories; track category.value) {
+              <option [value]="category.value">
+                {{ category.label }}
+              </option>
+            }
+          </select>
+
+          <small id="category-help">
+            Choose the closest category for this food.
+          </small>
+
+          @if (fieldError('category'); as error) {
+            <span id="category-error" class="field-error">
+              {{ error }}
+            </span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="description">
+            Description (optional)
+          </label>
+
+          <textarea
+            id="description"
+            rows="4"
+            formControlName="description"
+            placeholder="Describe the food, portions, packaging, and useful details."
+            [attr.aria-describedby]="describedBy('description')"
+            [attr.aria-invalid]="!!fieldError('description')"
+          ></textarea>
+
+          <small id="description-help">
+            Include details that help recipients
+            understand what is offered.
+          </small>
+
+          @if (fieldError('description'); as error) {
+            <span id="description-error" class="field-error">
+              {{ error }}
+            </span>
+          }
+        </div>
+      </section>
+
+      <!-- Quantity and food safety -->
+      <section
+        class="form-section"
+        aria-labelledby="quantity-heading"
+      >
+        <h2 id="quantity-heading">
+          Quantity and food safety
+        </h2>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="total_quantity">
+              Available quantity
+              <span aria-hidden="true">*</span>
+            </label>
+
+            <input
+              id="total_quantity"
+              type="number"
+              min="0.01"
+              max="9999999999.99"
+              step="0.01"
+              required
+              formControlName="total_quantity"
+              placeholder="e.g. 25"
+              [attr.aria-describedby]="describedBy('total_quantity')"
+              [attr.aria-invalid]="!!fieldError('total_quantity')"
+            />
+
+            <small id="total_quantity-help">
+              Enter a positive quantity with
+              up to two decimal places.
+            </small>
+
+            @if (fieldError('total_quantity'); as error) {
+              <span
+                id="total_quantity-error"
+                class="field-error"
+              >
+                {{ error }}
+              </span>
+            }
+          </div>
+
+          <div class="field">
+            <label for="quantity_unit">
+              Unit
+              <span aria-hidden="true">*</span>
+            </label>
+
+            <select
+              id="quantity_unit"
+              formControlName="quantity_unit"
+              required
+              [attr.aria-describedby]="describedBy('quantity_unit')"
+              [attr.aria-invalid]="!!fieldError('quantity_unit')"
+            >
+              <option value="">Select a unit</option>
+
+              @for (unit of units; track unit.value) {
+                <option [value]="unit.value">
+                  {{ unit.label }}
+                </option>
+              }
+            </select>
+
+            <small id="quantity_unit-help">
+              Choose the unit used to measure the food.
+            </small>
+
+            @if (fieldError('quantity_unit'); as error) {
+              <span
+                id="quantity_unit-error"
+                class="field-error"
+              >
+                {{ error }}
+              </span>
+            }
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="prepared_at">
+            Prepared date and time (optional)
+          </label>
+
+          <input
+            id="prepared_at"
+            type="datetime-local"
+            formControlName="prepared_at"
+            [attr.aria-describedby]="describedBy('prepared_at')"
+            [attr.aria-invalid]="!!fieldError('prepared_at')"
+          />
+
+          <small id="prepared_at-help">
+            Colombo time (Asia/Colombo).
+            It must not be after the pickup deadline.
+          </small>
+
+          @if (fieldError('prepared_at'); as error) {
+            <span
+              id="prepared_at-error"
+              class="field-error"
+            >
+              {{ error }}
+            </span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="storage_instructions">
+            Storage instructions (optional)
+          </label>
+
+          <textarea
+            id="storage_instructions"
+            rows="3"
+            formControlName="storage_instructions"
+            placeholder="e.g. Keep refrigerated according to the food's storage requirements."
+            [attr.aria-describedby]="describedBy('storage_instructions')"
+            [attr.aria-invalid]="!!fieldError('storage_instructions')"
+          ></textarea>
+
+          <small id="storage_instructions-help">
+            State temperature, refrigeration,
+            or handling requirements where known.
+          </small>
+
+          @if (fieldError('storage_instructions'); as error) {
+            <span
+              id="storage_instructions-error"
+              class="field-error"
+            >
+              {{ error }}
+            </span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="allergen_info">
+            Allergen information (optional)
+          </label>
+
+          <textarea
+            id="allergen_info"
+            rows="3"
+            formControlName="allergen_info"
+            placeholder="e.g. Contains milk and wheat."
+            [attr.aria-describedby]="describedBy('allergen_info')"
+            [attr.aria-invalid]="!!fieldError('allergen_info')"
+          ></textarea>
+
+          <small id="allergen_info-help">
+            List known allergens and possible
+            cross-contact where known.
+            If unknown, leave blank rather than guessing.
+            A blank field does not mean allergen-free.
+          </small>
+
+          @if (fieldError('allergen_info'); as error) {
+            <span
+              id="allergen_info-error"
+              class="field-error"
+            >
+              {{ error }}
+            </span>
+          }
+        </div>
+      </section>
+
+      <app-food-safety context="creation"></app-food-safety>
+
+      <!-- Availability and pickup -->
+      <section
+        class="form-section"
+        aria-labelledby="pickup-heading"
+      >
+        <h2 id="pickup-heading">
+          Availability and pickup
+        </h2>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="available_from">
+              Available from
+              <span aria-hidden="true">*</span>
+            </label>
+
+            <input
+              id="available_from"
+              type="datetime-local"
+              formControlName="available_from"
+              required
+              [attr.aria-describedby]="describedBy('available_from')"
+              [attr.aria-invalid]="!!fieldError('available_from')"
+            />
+
+            <small id="available_from-help">
+              Colombo time (Asia/Colombo).
+              When the food can first be collected.
+            </small>
+
+            @if (fieldError('available_from'); as error) {
+              <span
+                id="available_from-error"
+                class="field-error"
+              >
+                {{ error }}
+              </span>
+            }
+          </div>
+
+          <div class="field">
+            <label for="pickup_deadline">
+              Pickup deadline
+              <span aria-hidden="true">*</span>
+            </label>
+
+            <input
+              id="pickup_deadline"
+              type="datetime-local"
+              formControlName="pickup_deadline"
+              required
+              [attr.aria-describedby]="describedBy('pickup_deadline')"
+              [attr.aria-invalid]="!!fieldError('pickup_deadline')"
+            />
+
+            <small id="pickup_deadline-help">
+              Colombo time (Asia/Colombo).
+              Must be in the future and later than
+              the available-from time.
+            </small>
+
+            @if (fieldError('pickup_deadline'); as error) {
+              <span
+                id="pickup_deadline-error"
+                class="field-error"
+              >
+                {{ error }}
+              </span>
+            }
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="pickup_address">
+            Pickup address
+            <span aria-hidden="true">*</span>
+          </label>
+
+          <textarea
+            id="pickup_address"
+            rows="2"
+            maxlength="255"
+            formControlName="pickup_address"
+            required
+            placeholder="Building, street, and area"
+            [attr.aria-describedby]="describedBy('pickup_address')"
+            [attr.aria-invalid]="!!fieldError('pickup_address')"
+          ></textarea>
+
+          <small id="pickup_address-help">
+            Provide the exact collection location
+            (up to 255 characters).
+          </small>
+
+          @if (fieldError('pickup_address'); as error) {
+            <span
+              id="pickup_address-error"
+              class="field-error"
+            >
+              {{ error }}
+            </span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="pickup_city">
+            Pickup city
+            <span aria-hidden="true">*</span>
+          </label>
+
+          <input
+            id="pickup_city"
+            type="text"
+            maxlength="120"
+            formControlName="pickup_city"
+            required
+            placeholder="e.g. Colombo"
+            [attr.aria-describedby]="describedBy('pickup_city')"
+            [attr.aria-invalid]="!!fieldError('pickup_city')"
+          />
+
+          <small id="pickup_city-help">
+            Enter the city or town
+            (up to 120 characters).
+          </small>
+
+          @if (fieldError('pickup_city'); as error) {
+            <span
+              id="pickup_city-error"
+              class="field-error"
+            >
+              {{ error }}
+            </span>
+          }
+        </div>
+      </section>
+    </fieldset>
+
+    <!-- Form actions -->
+    <div class="actions">
+
+      @if (donation(); as savedDonation) {
+        @if (
+          (isDraftSaved() || isPublished()) &&
+          !saving() &&
+          !publishing()
+        ) {
+          <a
+            class="manage-donation-link"
+            [routerLink]="[
+              '/restaurant/donations',
+              savedDonation.donation_id
+            ]"
+          >
+            Manage donation
+          </a>
+        }
+      }
+
+      @if (!donation()) {
+        <button
+          type="submit"
+          [disabled]="!canCreateDonation() || saving() || publishing()"
+          [attr.aria-busy]="saving()"
+        >
+          {{ saving() ? 'Saving draft…' : 'Save as draft' }}
+        </button>
+      } @else if (isDraftSaved()) {
+        <button
+          type="button"
+          (click)="publish()"
+          [disabled]="!canPublish()"
+          [attr.aria-busy]="publishing()"
+        >
+          {{ publishing() ? 'Publishing…' : 'Publish donation' }}
+        </button>
+      } @else if (isPublished()) {
+        <p class="published-status">
+          Published · Donation #{{ donation()?.donation_id }}
+        </p>
+      }
+    </div>
+  </form>
+</main>

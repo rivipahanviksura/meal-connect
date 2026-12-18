@@ -2,7 +2,8 @@
 <div class="app-shell">
   <app-header
     [isAuthenticated]="navigationSession.isAuthenticated()"
-    [logoutEnabled]="false"
+    [logoutEnabled]="navigationSession.isAuthenticated()"
+    (logoutRequested)="logout()"
   />
 
   @if (navigationSession.session().status === 'loading') {
@@ -18,13 +19,19 @@
     </div>
   }
 
-  <div class="app-content">
+  <div class="app-content" [class.dashboard-layout]="navigationSession.isAuthenticated()">
     @if (navigationSession.isAuthenticated()) {
       <app-sidebar [account]="account()" />
     }
 
     <main class="app-main" id="main-content">
-      <router-outlet />
+      @if (accessBlocked()) {
+        <div role="alert">
+          Access unavailable. <a href="./">Return home</a>
+        </div>
+      } @else {
+        <router-outlet />
+      }
     </main>
   </div>
 

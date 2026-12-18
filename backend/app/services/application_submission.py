@@ -2,7 +2,8 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models.organization import (
@@ -22,11 +23,19 @@ from app.db.models.status_history import StatusHistory
 from app.db.models.user import User
 from app.schemas.organization_application import (
     ApplicationDocument,
+    ApplicationDraft,
+    ApplicationCorrection,
+    ApplicationRequest,
     ApplicationSubmitted,
     DocumentType,
 )
 from app.services.organization_application import (
+    ApplicantNotAllowedError,
+    RegistrationNumberAlreadyExistsError,
+    application_type_for,
+    application_write_details,
     get_application_details,
+    is_registration_number_conflict,
     require_applicant,
 )
 
@@ -81,22 +90,134 @@ def lock_owned_application(
     return organization
 
 
+def is_draft(organization: Organization) -> bool:
+    return (
+        organization.submitted_at is None
+        and organization.verification_status == VerificationStatus.pending
+    )
+
+
+def update_application_draft(
+    db: Session,
+    user_id: int,
+    application_id: int,
+    request: ApplicationRequest,
+) -> ApplicationDraft:
+    try:
+        organization = lock_owned_application(db, user_id, application_id)
+        applicant = require_applicant(db.get(User, user_id))
+        organization_type = application_type_for(applicant, request)
+
+        if (organization.type == OrganizationType.ngo) != (organization_type == OrganizationType.ngo):
+            raise ApplicantNotAllowedError
+        if not is_draft(organization):
+            raise ApplicationStateError("Only draft applications can be updated.")
+
+        organization.type = organization_type
+        for field, value in application_write_details(request).items():
+            setattr(organization, field, value)
+        organization.updated_at = datetime.now(timezone.utc)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_registration_number_conflict(exc):
+            raise RegistrationNumberAlreadyExistsError from exc
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+    return ApplicationDraft(application_id=application_id, organization_id=application_id)
+
+
+def update_rejected_application(
+    db: Session,
+    user_id: int,
+    application_id: int,
+    request: ApplicationRequest,
+) -> ApplicationCorrection:
+    try:
+        organization = lock_owned_application(
+            db,
+            user_id,
+            application_id,
+        )
+
+        applicant = require_applicant(db.get(User, user_id))
+        requested_type = application_type_for(applicant, request)
+
+        # Rejected applications must retain their original category.
+        if requested_type != organization.type:
+            raise ApplicantNotAllowedError
+
+        if (
+            organization.submitted_at is None
+            or organization.verification_status
+            != VerificationStatus.rejected
+        ):
+            raise ApplicationStateError(
+                "Only rejected applications can be corrected."
+            )
+
+        # Only fields accepted by the application request schema
+        # are writable. Preserve status, ownership and history.
+        for field, value in application_write_details(request).items():
+            setattr(organization, field, value)
+
+        organization.updated_at = datetime.now(timezone.utc)
+
+        db.commit()
+
+    except IntegrityError as exc:
+        db.rollback()
+
+        if is_registration_number_conflict(exc):
+            raise RegistrationNumberAlreadyExistsError from exc
+
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return ApplicationCorrection(
+        application_id=application_id,
+        organization_id=application_id,
+    )
+
+
 def current_documents(
     db: Session,
     application_id: int,
 ) -> dict[str, OrganizationDocument]:
-    # The newest immutable upload of each type is the current revision.
-    rows = db.scalars(
-        select(OrganizationDocument)
-        .join(OrganizationDocumentContent)
+    # Select the newest document revision of each type.
+    # Only documents with stored content are considered current.
+    latest_document_ids = (
+        select(
+            func.max(OrganizationDocument.document_id).label(
+                "document_id"
+            )
+        )
+        .join(
+            OrganizationDocumentContent,
+            OrganizationDocumentContent.document_id
+            == OrganizationDocument.document_id,
+        )
         .where(
             OrganizationDocument.organization_id == application_id
         )
-        .order_by(
-            OrganizationDocument.document_type,
-            OrganizationDocument.document_id.desc(),
+        .group_by(OrganizationDocument.document_type)
+        .subquery()
+    )
+
+    rows = db.scalars(
+        select(OrganizationDocument)
+        .join(
+            latest_document_ids,
+            OrganizationDocument.document_id
+            == latest_document_ids.c.document_id,
         )
-        .distinct(OrganizationDocument.document_type)
+        .order_by(OrganizationDocument.document_type)
     )
 
     return {
@@ -227,17 +348,12 @@ def submit_application(
 
         status = organization.verification_status
 
-        is_draft = (
-            organization.submitted_at is None
-            and status == VerificationStatus.pending
-        )
-
         is_rejected = (
             organization.submitted_at is not None
             and status == VerificationStatus.rejected
         )
 
-        if not (is_rejected if resubmitting else is_draft):
+        if not (is_rejected if resubmitting else is_draft(organization)):
             raise ApplicationStateError(
                 "Only rejected applications can be resubmitted."
                 if resubmitting
