@@ -7,7 +7,7 @@ on:
       - 'frontend/**'
       - '.github/workflows/frontend-verification.yml'
   push:
-    branches: [develop, 'fix/meal-232-session-generation']
+    branches: [develop, 'fix/meal-232-session-generation', 'fix/meal-219-integration']
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend-verification.yml'

@@ -97,7 +97,9 @@ export const routes: Routes = [
       {
         path: 'donations',
         title: 'Browse Donations | Meal Connect',
-        loadComponent: unavailableFeature,
+        loadChildren: () =>
+          import('./features/ngo-donations/ngo-donations.routes')
+            .then(m => m.ngoDonationRoutes),
       },
       {
         path: 'requests',
