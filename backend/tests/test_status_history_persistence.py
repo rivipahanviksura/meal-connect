@@ -650,23 +650,24 @@ def test_status_history_access(
             )
         )
 
+    # Give the NGO a related request for every entity, including donation.
+    # Its relationship does not grant access to donation-level history.
+    request = DonationRequest(
+        donation_id=donation.donation_id,
+        ngo_organization_id=ngo_org.organization_id,
+        requested_by_user_id=ngo.user_id,
+        requested_quantity=Decimal("2.00"),
+    )
+    db_session.add(request)
+    db_session.flush()
     entity_id = donation.donation_id
-    if entity_type != "donation":
-        request = DonationRequest(
-            donation_id=donation.donation_id,
-            ngo_organization_id=ngo_org.organization_id,
-            requested_by_user_id=ngo.user_id,
-            requested_quantity=Decimal("2.00"),
-        )
-        db_session.add(request)
-        db_session.flush()
+    if entity_type == "donation_request":
         entity_id = request.request_id
-
-        if entity_type == "pickup":
-            pickup = Pickup(request_id=request.request_id)
-            db_session.add(pickup)
-            db_session.flush()
-            entity_id = pickup.pickup_id
+    elif entity_type == "pickup":
+        pickup = Pickup(request_id=request.request_id)
+        db_session.add(pickup)
+        db_session.flush()
+        entity_id = pickup.pickup_id
 
     status = {
         "donation": "available",

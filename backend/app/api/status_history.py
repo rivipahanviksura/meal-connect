@@ -57,6 +57,8 @@ def visible_entity_query(
         query = select(Donation.donation_id).where(
             Donation.donation_id == entity_id,
         )
+        # Donation history is owner/admin-only, even when an NGO has a
+        # related request. NGOs may read their own request and pickup history.
         if role == UserRole.ngo_staff:
             return None
         if role == UserRole.business_staff:
