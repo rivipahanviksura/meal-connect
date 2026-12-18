@@ -52,11 +52,6 @@ class RestaurantDonationStatistics(BaseModel):
     cancelled: int = Field(ge=0)
 
 
-class RestaurantDashboardResponse(BaseModel):
-    data: RestaurantDonationStatistics
-    recent_donations: list["RestaurantDonationRecord"]
-
-
 class RestaurantDonationRecord(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -88,6 +83,11 @@ class RestaurantDonationRecord(BaseModel):
             value = value.replace(tzinfo=timezone.utc)
 
         return value.astimezone(timezone.utc)
+
+
+class RestaurantDashboardResponse(BaseModel):
+    data: RestaurantDonationStatistics
+    recent_donations: list[RestaurantDonationRecord]
 
 
 class RestaurantDonationListResponse(BaseModel):
