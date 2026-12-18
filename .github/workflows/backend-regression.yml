@@ -6,6 +6,7 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-regression.yml'
+      - 'docs/MEAL-112_Deadline_Boundary_QA_Report.md'
   push:
     branches: [develop, 'fix/meal-138-history-review']
     paths:
