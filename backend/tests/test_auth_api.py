@@ -91,3 +91,112 @@ def test_login_extra_fields_are_rejected():
         },
     )
     assert response.status_code == 422
+
+
+
+def test_registration_hashes_password_and_does_not_expose_hash(monkeypatch):
+    captured = {}
+
+    def mock_hash_password(password):
+        captured["raw_password"] = password
+        return "argon2$test-hash"
+
+    def mock_create_user_record(db, user_data, hashed_password):
+        captured["account_type"] = user_data.account_type
+        captured["hashed_password"] = hashed_password
+        return create_user()
+
+    monkeypatch.setattr(auth_api, "hash_password", mock_hash_password)
+    monkeypatch.setattr(auth_api, "create_user_record", mock_create_user_record)
+
+    response = client.post(
+        "/auth/register",
+        json={
+            "first_name": "Test",
+            "last_name": "User",
+            "email": "TEST@example.com",
+            "password": "StrongPassword123",
+            "account_type": "business",
+        },
+    )
+
+    assert response.status_code == 201
+    assert captured == {
+        "raw_password": "StrongPassword123",
+        "account_type": "business",
+        "hashed_password": "argon2$test-hash",
+    }
+    data = response.json()["data"]
+    assert data["role"] == "business_staff"
+    assert "password_hash" not in data
+    assert "password" not in data
+
+
+def test_registration_rejects_client_supplied_privileged_role():
+    response = client.post(
+        "/auth/register",
+        json={
+            "first_name": "Test",
+            "last_name": "User",
+            "email": "test@example.com",
+            "password": "StrongPassword123",
+            "account_type": "business",
+            "role": "admin",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_registration_rejects_admin_account_type():
+    response = client.post(
+        "/auth/register",
+        json={
+            "first_name": "Test",
+            "last_name": "User",
+            "email": "test@example.com",
+            "password": "StrongPassword123",
+            "account_type": "admin",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_registration_rejects_short_password():
+    response = client.post(
+        "/auth/register",
+        json={
+            "first_name": "Test",
+            "last_name": "User",
+            "email": "test@example.com",
+            "password": "short",
+            "account_type": "business",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_registration_duplicate_email_returns_conflict(monkeypatch):
+    from app.services.user_service import DuplicateEmailError
+
+    def mock_create_user_record(db, user_data, hashed_password):
+        raise DuplicateEmailError()
+
+    monkeypatch.setattr(auth_api, "hash_password", lambda password: "argon2$test-hash")
+    monkeypatch.setattr(auth_api, "create_user_record", mock_create_user_record)
+
+    response = client.post(
+        "/auth/register",
+        json={
+            "first_name": "Test",
+            "last_name": "User",
+            "email": "test@example.com",
+            "password": "StrongPassword123",
+            "account_type": "ngo",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ALREADY_EXISTS"
