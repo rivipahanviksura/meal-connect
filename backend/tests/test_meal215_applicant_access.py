@@ -534,3 +534,68 @@ def test_meal10_complete_registration_to_pending_verification_flow(
     db.refresh(user)
     assert user.role == expected_role
     assert user.account_status == AccountStatus.active
+
+
+@pytest.mark.parametrize(
+    "extra_fields",
+    [
+        {"account_type": "volunteer"},
+        {"account_type": "admin"},
+        {"role": "admin"},
+        {"account_status": "active"},
+        {"organization_id": 123},
+        {"membership_role": "owner"},
+        {"verification_status": "approved"},
+    ],
+)
+def test_meal10_public_registration_rejects_unsupported_or_privileged_fields(
+    db,
+    client,
+    extra_fields,
+):
+    email = f"meal10-invalid-{uuid4().hex}@example.com"
+    payload = {
+        "first_name": "MEAL",
+        "last_name": "Applicant",
+        "email": email,
+        "password": TEST_PASSWORD,
+        "account_type": "business",
+        **extra_fields,
+    }
+
+    response = client.post("/api/v1/auth/register", json=payload)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert db.scalar(
+        select(User.user_id).where(User.email == email)
+    ) is None
+
+
+def test_meal10_duplicate_registration_email_is_rejected_case_insensitively(
+    db,
+    client,
+):
+    email = f"meal10-duplicate-{uuid4().hex}@example.com"
+    payload = {
+        "first_name": "MEAL",
+        "last_name": "Applicant",
+        "email": email,
+        "password": TEST_PASSWORD,
+        "account_type": "ngo",
+    }
+
+    created = client.post("/api/v1/auth/register", json=payload)
+    assert created.status_code == 201, created.text
+    assert "password" not in created.text
+    assert "password_hash" not in created.text
+
+    duplicate = client.post(
+        "/api/v1/auth/register",
+        json={**payload, "email": email.upper()},
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["code"] == "ALREADY_EXISTS"
+    assert db.scalar(
+        select(User.user_id).where(User.email == email)
+    ) == created.json()["data"]["user_id"]
