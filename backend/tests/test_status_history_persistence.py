@@ -809,3 +809,67 @@ def test_status_history_hides_resources_from_unrelated_ngo(history_access):
     assert denied.status_code == missing.status_code == 404
     assert denied.json() == missing.json()
     assert denied.json()["error"]["code"] == "NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    "path_override, params, invalid_field",
+    [
+        ("unknown/1", {}, "entity_type"),
+        ("donation/0", {}, "entity_id"),
+        ("donation/-1", {}, "entity_id"),
+        ("donation/not-an-id", {}, "entity_id"),
+        (f"donation/{2**63}", {}, "entity_id"),
+        (None, {"page": 0}, "page"),
+        (None, {"page": -1}, "page"),
+        (None, {"page": "invalid"}, "page"),
+        (None, {"page": 2**31}, "page"),
+        (None, {"page_size": 0}, "page_size"),
+        (None, {"page_size": 101}, "page_size"),
+        (None, {"page_size": "invalid"}, "page_size"),
+    ],
+)
+def test_status_history_invalid_parameters(history_access, path_override, params, invalid_field):
+    context = history_access
+    url = context.url if path_override is None else f"/api/v1/status-history/{path_override}"
+    response = context.client.get(url, headers=context.bearer(context.admin), params=params)
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert any(field["field"] == invalid_field for field in error["fields"])
+
+
+def test_status_history_empty_page_preserves_totals(history_access):
+    context = history_access
+    headers = context.bearer(context.owner)
+    first = context.client.get(context.url, headers=headers).json()
+    assert first["pagination"]["total_items"] == (2 if context.entity_type == "donation" else 1)
+
+    response = context.client.get(
+        context.url, headers=headers, params={"page": 2**31 - 1, "page_size": 100},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [],
+        "pagination": {
+            "page": 2**31 - 1,
+            "page_size": 100,
+            "total_items": first["pagination"]["total_items"],
+            "total_pages": 1,
+        },
+    }
+
+
+def test_status_history_router_preserves_develop_endpoints():
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    expected = {
+        "/api/v1/status-history/{entity_type}/{entity_id}": "get",
+        "/api/v1/restaurant/dashboard": "get",
+        "/api/v1/restaurant/donations": "get",
+        "/api/v1/donations/{donation_id}/requests": "get",
+        "/api/v1/requests/{request_id}/approve": "post",
+        "/api/v1/requests/{request_id}/reject": "post",
+    }
+    for path, method in expected.items():
+        assert method in paths[path], f"Missing {method.upper()} {path}"
