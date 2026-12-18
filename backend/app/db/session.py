@@ -1,12 +1,16 @@
 from collections.abc import Generator
+from functools import lru_cache
 
 from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 
 
-def get_engine():
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
+    """Return the process-wide engine so SQLAlchemy can reuse its connection pool."""
     if settings.database_url is None:
         raise RuntimeError("DATABASE_URL is not configured.")
 
@@ -23,27 +27,20 @@ def get_engine():
     )
 
 
-def get_session_factory():
-    engine = get_engine()
-
+@lru_cache(maxsize=1)
+def get_session_factory() -> sessionmaker[Session]:
     return sessionmaker(
-        bind=engine,
+        bind=get_engine(),
         autoflush=False,
         autocommit=False,
     )
 
 
 def get_db() -> Generator[Session, None, None]:
-    engine = get_engine()
-    SessionLocal = sessionmaker(
-        bind=engine,
-        autoflush=False,
-        autocommit=False,
-    )
-    db = SessionLocal()
+    db = get_session_factory()()
 
     try:
         yield db
     finally:
+        # Sessions are request-scoped; the engine and its pool are process-scoped.
         db.close()
-        engine.dispose()
