@@ -5,13 +5,15 @@ Each integration case creates its own schema. No rows in public are modified.
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from threading import Barrier
 from uuid import uuid4
 
+import jwt
 import pytest
-from app.api.dependencies import get_current_user
+from app.core.config import settings
+from app.core.security import create_access_token
 from app.api.router import api_router
 from app.core.exception_handlers import APIException, register_exception_handlers
 from app.core.timezone import utc_now
@@ -27,7 +29,7 @@ from app.schemas.request_decisions import DecisionInput
 from app.services import request_decisions as service
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
@@ -39,6 +41,21 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 def test_server_controls_decision(field):
     with pytest.raises(ValidationError):
         DecisionInput.model_validate({field: 1})
+
+
+@pytest.mark.parametrize("note", [None, "", "  ", "x" * 500, "  Collection approved  ", "අනුමතයි"])
+def test_valid_decision_note(note):
+    expected = note.strip() if note is not None else None
+    assert DecisionInput(decision_note=note).decision_note == expected
+
+
+@pytest.mark.parametrize(
+    "note", ["x" * 501, "\x00", "bad\x07note", "\nleading", "trailing\t", "\x7f", "\x85", "\ud800"]
+)
+def test_invalid_decision_note(note):
+    with pytest.raises(ValidationError) as exc:
+        DecisionInput(decision_note=note)
+    assert exc.value.errors()[0]["loc"] == ("decision_note",)
 
 
 @pytest.fixture
@@ -123,8 +140,19 @@ def engine():
         base.dispose()
 
 
+TEST_KEY = "meal22-test-only-signing-key-0123456789abcdef"
+OTHER_KEY = "meal22-different-signing-key-0123456789abcdef"
+
+
+def auth_headers(actor):
+    return {"Authorization": f"Bearer {create_access_token(actor)}"}
+
+
 @pytest.fixture
-def client(engine):
+def client(engine, monkeypatch):
+    monkeypatch.setattr(settings, "secret_key", SecretStr(TEST_KEY))
+    monkeypatch.setattr(settings, "jwt_algorithm", "HS256")
+    monkeypatch.setattr(settings, "access_token_expire_minutes", 15)
     app = FastAPI()
     register_exception_handlers(app)
     app.include_router(api_router)
@@ -133,13 +161,10 @@ def client(engine):
         with Session(engine, autoflush=False) as db:
             yield db
 
-    def current(actor: int = 1):
-        with Session(engine) as db:
-            return db.get(User, actor)
-
+    # Override only storage. Real JWT decoding and all production
+    # account/membership/role checks run on every HTTP request.
     app.dependency_overrides[get_db] = session
-    app.dependency_overrides[get_current_user] = current
-    with TestClient(app) as browser:
+    with TestClient(app, headers=auth_headers(1)) as browser:
         yield browser
 
 
@@ -178,9 +203,11 @@ def test_review_and_reject(client, engine):
 
 @pytest.mark.parametrize("actor,code", [(2, 403), (3, 404)])
 def test_other_organizations(client, actor, code):
-    assert client.get(LIST, params={"actor": actor}).status_code == code
+    assert client.get(LIST, headers=auth_headers(actor)).status_code == code
     for endpoint in (APPROVE, REJECT):
-        assert client.post(endpoint, params={"actor": actor}).status_code == code
+        response = client.post(endpoint, headers=auth_headers(actor))
+        assert response.status_code == code
+        assert response.json()["error"]["code"] == ("FORBIDDEN" if code == 403 else "NOT_FOUND")
 
 
 def test_allocate_exactly_once(client, engine):
@@ -296,3 +323,88 @@ def test_signed_out():
         assert browser.get(LIST).status_code == 401
         assert browser.post(APPROVE).status_code == 401
         assert browser.post(REJECT).status_code == 401
+
+
+def assert_no_decision(engine):
+    with Session(engine) as db:
+        request = db.get(DonationRequest, 1)
+        assert request.status == RequestStatus.pending
+        assert request.decision_note is None
+        assert request.reviewed_by_user_id is None
+        assert request.reviewed_at is None
+        assert db.get(Donation, 1).allocated_quantity == 0
+        assert db.scalar(select(Pickup)) is None
+        assert db.scalar(select(StatusHistory)) is None
+
+
+def assert_denied_on_all_routes(client, engine, headers, status, code):
+    for method, path in (("GET", LIST), ("POST", APPROVE), ("POST", REJECT)):
+        response = client.request(method, path, headers=headers)
+        assert response.status_code == status
+        assert response.json()["error"]["code"] == code
+    assert_no_decision(engine)
+
+
+@pytest.mark.parametrize("case", ["expired", "wrong_signature", "malformed", "unknown_user", "missing_exp", "missing_sub"])
+def test_jwt_invalid_credentials(client, engine, case):
+    payload = {"sub": "1", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}
+    key = TEST_KEY
+    if case == "expired":
+        payload["exp"] = datetime.now(timezone.utc) - timedelta(minutes=5)
+    elif case == "wrong_signature":
+        key = OTHER_KEY
+    elif case == "unknown_user":
+        payload["sub"] = "999"
+    elif case == "missing_exp":
+        del payload["exp"]
+    elif case == "missing_sub":
+        del payload["sub"]
+    token = "not-a-jwt" if case == "malformed" else jwt.encode(payload, key, algorithm="HS256")
+    assert_denied_on_all_routes(
+        client, engine, {"Authorization": f"Bearer {token}"}, 401, "AUTH_REQUIRED"
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["disabled", "suspended_account", "unapproved_org", "removed_membership", "invited_membership", "invalid_membership_role", "admin", "volunteer"]
+)
+def test_jwt_cannot_bypass_current_permissions(client, engine, case):
+    headers = auth_headers(1)
+    with Session(engine) as db:
+        user = db.get(User, 1)
+        org = db.get(Organization, 1)
+        member = db.scalar(
+            select(OrganizationMembership).where(OrganizationMembership.user_id == 1)
+        )
+        if case == "disabled":
+            user.account_status = "disabled"
+        elif case == "suspended_account":
+            user.account_status = "suspended"
+        elif case == "unapproved_org":
+            org.verification_status = "pending"
+        elif case == "removed_membership":
+            member.member_status = "removed"
+        elif case == "invited_membership":
+            member.member_status = "invited"
+        elif case == "invalid_membership_role":
+            member.membership_role = "collector"
+        else:
+            user.role = case
+        db.commit()
+    assert_denied_on_all_routes(client, engine, headers, 403, "FORBIDDEN")
+
+
+@pytest.mark.parametrize("actor, status, code", [(2, 403, "FORBIDDEN"), (3, 404, "NOT_FOUND")])
+def test_jwt_cross_organization_decision_leaves_state_unchanged(client, engine, actor, status, code):
+    assert_denied_on_all_routes(client, engine, auth_headers(actor), status, code)
+
+
+@pytest.mark.parametrize("endpoint", [APPROVE, REJECT])
+@pytest.mark.parametrize("note", ["x" * 501, "bad\x00note", "\ninvalid"])
+def test_invalid_note_http_validation_leaves_state_unchanged(client, engine, endpoint, note):
+    response = client.post(endpoint, json={"decision_note": note})
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert any(field["field"] == "decision_note" for field in error["fields"])
+    assert_no_decision(engine)
