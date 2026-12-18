@@ -1,9 +1,10 @@
 ﻿from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import (
     BaseModel,
+    computed_field,
     ConfigDict,
     Field,
     field_serializer,
@@ -23,6 +24,9 @@ class RestaurantDonationQuery(BaseModel):
     status: DonationStatus | None = None
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
+    sort: Literal[
+        "created_at", "-created_at", "pickup_deadline", "-pickup_deadline"
+    ] = "-created_at"
 
     @model_validator(mode="after")
     def validate_pagination(self) -> Self:
@@ -38,6 +42,7 @@ class RestaurantDonationQuery(BaseModel):
 
 class RestaurantDonationStatistics(BaseModel):
     total: int = Field(ge=0)
+    active: int = Field(ge=0)
     draft: int = Field(ge=0)
     available: int = Field(ge=0)
     partially_allocated: int = Field(ge=0)
@@ -49,6 +54,7 @@ class RestaurantDonationStatistics(BaseModel):
 
 class RestaurantDashboardResponse(BaseModel):
     data: RestaurantDonationStatistics
+    recent_donations: list["RestaurantDonationRecord"]
 
 
 class RestaurantDonationRecord(BaseModel):
@@ -65,6 +71,11 @@ class RestaurantDonationRecord(BaseModel):
     pickup_deadline: datetime
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def remaining_quantity(self) -> Decimal:
+        return self.total_quantity - self.allocated_quantity
 
     @field_serializer(
         "pickup_deadline",
