@@ -35,7 +35,7 @@ router = APIRouter(
     summary="Get Restaurant dashboard summary",
     description=(
         "Returns persisted donation counts and the five most recently "
-        "updated donations for the authenticated, verified Restaurant."
+        "created donations for the authenticated, verified Restaurant."
     ),
 )
 def restaurant_dashboard(
@@ -69,7 +69,7 @@ def restaurant_donations(
         require_roles(UserRole.business_staff)
     ),
     organization: Organization = Depends(
-        get_current_organization
+        get_current_restaurant_organization
     ),
     db: Session = Depends(get_db),
 ) -> RestaurantDonationListResponse:
