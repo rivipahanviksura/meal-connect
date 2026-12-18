@@ -6,6 +6,7 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/meal221-expiry.yml'
+      - 'docs/MEAL-112_Deadline_Boundary_QA_Report.md'
 
 permissions:
   contents: read
@@ -41,8 +42,23 @@ jobs:
           '
       - name: Migrate the disposable PostgreSQL database
         run: python -m alembic upgrade head
-      - name: Run the expiry and deadline contract tests
-        run: MEAL221_TEST_DATABASE_URL="$DATABASE_URL" python -m pytest -q tests/test_meal221_expiry_postgresql.py tests/test_deadline_error_contract.py
+      - name: Run the shared expiry and deadline boundary tests
+        run: |
+          MEAL221_TEST_DATABASE_URL="$DATABASE_URL" python -m pytest -q -rs \
+            tests/test_meal221_expiry_postgresql.py tests/test_deadline_error_contract.py \
+            tests/test_donation_availability.py tests/test_timezone_rules.py \
+            --junitxml=deadline-results.xml
+      - name: Require all six PostgreSQL boundary cases without skips
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse("deadline-results.xml").getroot().findall(".//testcase")
+          shared = [case for case in cases if case.get("name", "").startswith("test_deadline_controls_live_discovery_and_guard[")]
+          skipped = [case.get("name") for case in cases if case.find("skipped") is not None]
+          if len(shared) != 6 or skipped:
+              raise SystemExit(f"Expected six shared PostgreSQL cases; found {len(shared)}; skipped: {skipped}")
+          print(f"Verified all six PostgreSQL boundary cases and {len(cases)} focused tests without skips.")
+          PY
       - name: Stop the disposable PostgreSQL container
         if: ${{ always() }}
         run: docker rm --force meal221-postgres

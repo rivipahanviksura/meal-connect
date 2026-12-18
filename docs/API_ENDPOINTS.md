@@ -217,7 +217,6 @@ The registration wizard collects the applicable business or NGO fields above. Th
 | `POST` | `/donations/{donation_id}/publish` | Owning approved business | `{}` | `200`; validate completeness; set `available` |
 | `POST` | `/donations/{donation_id}/cancel` | Owning business | `reason?` | `200`; only if existing allocations/pickups permit safe cancellation |
 
-
 **Donation edit and cancellation implementation.** The public
 `PATCH /api/v1/donations/{donation_id}` and
 `POST /api/v1/donations/{donation_id}/cancel` endpoints are registered by
@@ -270,9 +269,9 @@ Example: `GET /api/v1/donations?city=Colombo&category=prepared_meal&min_quantity
 |---|---|---|---|---|
 | `POST` | `/donations/{donation_id}/requests` | Approved NGO member | `ngo_organization_id`, `requested_quantity`, `request_note?` | `201`; create `pending` request against **existing** donation |
 | `GET` | `/requests/me` | Approved NGO member | `status?`, `page?`, `page_size?` | `200`; only NGO's accessible requests |
-| `GET` | `/donations/{donation_id}/requests` | Owning business | `status?`, `page?`, `page_size?` | `200`; requests for owned donation |
-| `POST` | `/requests/{request_id}/approve` | Owning business | `decision_note?` | `200`; allocate **entire requested quantity**, never partial |
-| `POST` | `/requests/{request_id}/reject` | Owning business | `decision_note?` | `200`; request `rejected`, no allocation |
+| `GET` | `/donations/{donation_id}/requests` | Owning business | `status?`, `page?`, `page_size?` | **Implemented (MEAL-22)**; `200`; requests for owned donation |
+| `POST` | `/requests/{request_id}/approve` | Owning business | `decision_note?` | **Implemented (MEAL-22)**; `200`; allocate **entire requested quantity**, never partial |
+| `POST` | `/requests/{request_id}/reject` | Owning business | `decision_note?` | **Implemented (MEAL-22)**; `200`; request `rejected`, no allocation |
 | `POST` | `/requests/{request_id}/cancel` | Requesting NGO | `reason?` | `200`; cancellation/release subject to lifecycle rules |
 
 Create request example:
@@ -300,6 +299,36 @@ Target response (`201`):
 }
 ```
 
+**MEAL-22 implemented business endpoints (follow-up contract):**
+
+- Access: authenticated, active `business_staff` account with an active owner, manager or staff membership in the approved restaurant/bakery that owns the donation. The organization is determined from authentication, never from client input.
+- Listing: `status` optionally filters by `pending`, `approved`, `rejected`, `cancelled`, or `fulfilled`. Results are ordered by newest `created_at`, then descending `request_id`. Defaults: `page=1`, `page_size=20`; page range 1–2147483647, page size 1–100. Resource IDs must be positive and fit a signed 64-bit integer.
+- Approval and rejection: the optional JSON body may be omitted, `null`, `{}`, or contain only `decision_note` (optional string or null). The note is trimmed, may contain up to 500 characters after trimming, and cannot contain Unicode control or surrogate characters (including NUL, tabs and line breaks). Empty or whitespace-only notes become null in the stored response. Unicode text and normal punctuation are supported. Other fields, including `approved_quantity`, are forbidden.
+- Both decisions are allowed only for pending requests. Approval creates an assigned pickup without issuing a PIN, updates donation quantity/status, and records request, donation (if status changes), and pickup history atomically. Rejection records request history without changing allocated stock or creating a pickup.
+
+Incoming request list example (`200`) — `GET /api/v1/donations/15/requests?status=pending&page=1&page_size=20`:
+
+```json
+{
+  "data": [
+    {
+      "request_id": 42,
+      "donation_id": 15,
+      "ngo_organization_id": 8,
+      "requested_quantity": 20,
+      "request_note": "For evening distribution",
+      "status": "pending",
+      "created_at": "2026-11-06T09:00:00Z",
+      "decision_note": null,
+      "reviewed_at": null
+    }
+  ],
+  "pagination": {"page": 1, "page_size": 20, "total_items": 1, "total_pages": 1}
+}
+```
+
+An empty page returns an empty `data` array; pagination totals reflect all matching requests, not just the returned page.
+
 Approve request example:
 
 ```http
@@ -310,19 +339,37 @@ Content-Type: application/json
 {"decision_note": "Collection approved"}
 ```
 
-Target `200` response:
+Implemented `200` response (same fields for rejection, with `status: "rejected"` and the supplied rejection note or null):
 
 ```json
 {
   "data": {
     "request_id": 42,
     "donation_id": 15,
+    "ngo_organization_id": 8,
     "requested_quantity": 20,
+    "request_note": "For evening distribution",
     "status": "approved",
+    "created_at": "2026-11-06T09:00:00Z",
+    "decision_note": "Collection approved",
     "reviewed_at": "2026-11-06T09:05:00Z"
   }
 }
 ```
+
+Reject example: `POST /api/v1/requests/42/reject` with `{"decision_note":"Unable to supply"}`.
+
+| HTTP status | Error code | Condition |
+|---|---|---|
+| 401 | `AUTH_REQUIRED` | Missing, invalid or expired JWT, or user not found |
+| 403 | `FORBIDDEN` | Inactive account, wrong role, unapproved organization or invalid membership |
+| 404 | `NOT_FOUND` | Donation/request missing or owned by another donor |
+| 409 | `INVALID_STATE_TRANSITION` | Request no longer pending; approval conflicts with NGO verification or donation availability/state |
+| 409 | `DONATION_EXPIRED` | Approval attempts to allocate an expired donation |
+| 409 | `QUANTITY_CONFLICT` | Requested quantity exceeds remaining stock |
+| 422 | `VALIDATION_ERROR` | Invalid IDs, pagination/status filters, decision note or extra body fields |
+
+Errors use the canonical `{"error":{"code":"...","message":"...","fields":[...]}}` envelope. Validation errors identify the invalid field; authorization and conflict errors have an empty fields list.
 
 **Non-negotiable transactional allocation:** On approval, lock the pending request and donation in a PostgreSQL transaction; verify authenticated owner, NGO verification, deadline, availability and state; update `allocated_quantity` and statuses, insert `status_history`, and commit atomically. Rejected approval must roll back. Reject client field `approved_quantity` (`422`); there is **no partial approval**. Concurrent approvals exceeding supply: at most one succeeds; the other gets `409 QUANTITY_CONFLICT`. Client-side availability is not authority.
 
@@ -365,7 +412,51 @@ PIN verification and Restaurant handover confirmation are separate operations. F
 | `GET` | `/notifications/me` | Authenticated | `page?`, `page_size?`, `is_read?` | `200`; recipient-only paginated notifications |
 | `PATCH` | `/notifications/{notification_id}` | Notification recipient | `is_read: true` | `200`; set `read_at` on server |
 | `GET` | `/reports/summary` | Admin | `from?`, `to?` | `200`; donation, request, pickup, distributions and beneficiaries summary |
-| `GET` | `/status-history/{entity_type}/{entity_id}` | Admin / authorized actor | Pagination | `200`; scoped history; approved entity types only |
+| `GET` | `/status-history/{entity_type}/{entity_id}` | Active Admin / authorized owner or participant | `page?`, `page_size?` | **Implemented (MEAL-138)**; `200`; scoped, paginated history |
+
+**MEAL-138 — authorized status history**
+
+`GET /api/v1/status-history/{entity_type}/{entity_id}` requires a valid bearer JWT and an active account. For business and NGO staff, the backend resolves the organization from the account's single active membership; the organization must be approved, match the account role and have a permitted membership role.
+
+| Caller | Donation history | Donation request history | Pickup history |
+|---|---|---|---|
+| Active Admin | Any existing donation | Any existing request | Any existing pickup |
+| Approved restaurant/bakery staff (owner, manager, staff) | Own organization's donation | Requests for own organization's donations | Pickups for requests on own organization's donations |
+| Approved NGO staff (owner, manager, staff, coordinator) | **Not permitted**, even with a related request | Own organization's requests | Pickups associated with own organization's requests |
+
+Related NGOs intentionally cannot read donation-level history under the confirmed least-privilege policy. An otherwise authorized caller requesting a missing or unrelated resource receives the same `404 NOT_FOUND` response; this avoids revealing resource existence.
+
+- `entity_type`: one of `donation`, `donation_request`, `pickup`.
+- `entity_id`: integer from 1 to 9223372036854775807.
+- `page`: integer from 1 to 2147483647, default 1.
+- `page_size`: integer from 1 to 100, default 20.
+- Rows are ordered by `changed_at` descending, then `status_history_id` descending. Empty pages return an empty data array; totals describe the entire matching history.
+- Only `status_history_id`, `old_status`, `new_status`, and UTC `changed_at` are returned. Internal reasons and actor IDs are never included, even for Admins.
+
+Example `200` response:
+
+```json
+{
+  "data": [
+    {
+      "status_history_id": 42,
+      "old_status": "draft",
+      "new_status": "available",
+      "changed_at": "2026-11-06T09:00:00Z"
+    }
+  ],
+  "pagination": {"page": 1, "page_size": 20, "total_items": 1, "total_pages": 1}
+}
+```
+
+| HTTP status | Error code | Condition |
+|---|---|---|
+| 401 | `AUTH_REQUIRED` | Missing/invalid/expired JWT or unknown account |
+| 403 | `FORBIDDEN` | Inactive account, unsupported role, missing/revoked membership, disallowed membership role or unapproved organization |
+| 404 | `NOT_FOUND` | Resource missing or outside the caller's permitted scope |
+| 422 | `VALIDATION_ERROR` | Invalid entity type, ID, page or page size |
+
+Errors follow the canonical error envelope. The endpoint is read-only and does not change history or lifecycle state.
 
 Reports must derive from durable DB records. **Do not sum incompatible quantity units**, e.g., `kg` and `portions`. `status_history` and `notifications` polymorphic references must be validated server-side.
 

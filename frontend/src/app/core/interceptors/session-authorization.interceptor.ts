@@ -13,6 +13,7 @@ export const sessionAuthorizationInterceptor: HttpInterceptorFn = (
 ) => {
   const session = inject(NavigationSessionService);
   const accessToken = session.accessToken();
+  const generation = session.sessionGeneration();
   const authorization = request.headers.get('Authorization');
   const requestPath = request.url.split('?')[0];
 
@@ -29,6 +30,7 @@ export const sessionAuthorizationInterceptor: HttpInterceptorFn = (
     catchError((error: unknown) => {
       if (
         !(error instanceof HttpErrorResponse) ||
+        session.sessionGeneration() !== generation ||
         session.accessToken() !== accessToken
       ) {
         return throwError(() => error);

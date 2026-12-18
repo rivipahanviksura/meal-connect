@@ -586,3 +586,290 @@ def test_creation_rolls_back_when_history_fails(
     )
 
     assert saved is None
+
+
+@pytest.fixture(params=["donation", "donation_request", "pickup"])
+def history_access(
+    db_session, actor_and_organization, donation, monkeypatch, request,
+):
+    from types import SimpleNamespace
+
+    entity_type = request.param
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from app.core.security import create_access_token
+    from app.db.models.donation_request import DonationRequest
+    from app.db.models.organization import (
+        MemberStatus,
+        MembershipRole,
+        OrganizationMembership,
+    )
+    from app.db.models.pickup import Pickup
+    from app.db.session import get_db
+    from app.main import app
+
+    owner, owner_org = actor_and_organization
+
+    def add_user(role):
+        user = User(
+            first_name="History",
+            last_name="QA",
+            email=f"history-{uuid4().hex}@example.com",
+            password_hash="fixture-only",
+            role=role,
+            account_status=AccountStatus.active,
+        )
+        db_session.add(user)
+        db_session.flush()
+        return user
+
+    def add_org(user, kind):
+        organization = Organization(
+            name=f"History QA {uuid4().hex}",
+            type=kind,
+            contact_email=user.email,
+            address_line="QA Road",
+            city="Colombo",
+            verification_status=VerificationStatus.approved,
+        )
+        db_session.add(organization)
+        db_session.flush()
+        return organization
+
+    admin = add_user(UserRole.admin)
+    outsider = add_user(UserRole.business_staff)
+    other_org = add_org(outsider, OrganizationType.restaurant)
+    ngo = add_user(UserRole.ngo_staff)
+    ngo_org = add_org(ngo, OrganizationType.ngo)
+    unrelated_ngo = add_user(UserRole.ngo_staff)
+    unrelated_org = add_org(unrelated_ngo, OrganizationType.ngo)
+
+    memberships = {}
+    for user, organization in (
+        (owner, owner_org), (outsider, other_org), (ngo, ngo_org),
+        (unrelated_ngo, unrelated_org),
+    ):
+        membership = OrganizationMembership(
+            user_id=user.user_id,
+            organization_id=organization.organization_id,
+            membership_role=MembershipRole.owner,
+            member_status=MemberStatus.active,
+        )
+        db_session.add(membership)
+        memberships[user.user_id] = membership
+
+    # Give the NGO a related request for every entity, including donation.
+    # Its relationship does not grant access to donation-level history.
+    request = DonationRequest(
+        donation_id=donation.donation_id,
+        ngo_organization_id=ngo_org.organization_id,
+        requested_by_user_id=ngo.user_id,
+        requested_quantity=Decimal("2.00"),
+    )
+    db_session.add(request)
+    db_session.flush()
+    entity_id = donation.donation_id
+    if entity_type == "donation_request":
+        entity_id = request.request_id
+    elif entity_type == "pickup":
+        pickup = Pickup(request_id=request.request_id)
+        db_session.add(pickup)
+        db_session.flush()
+        entity_id = pickup.pickup_id
+
+    status = {
+        "donation": "available",
+        "donation_request": "pending",
+        "pickup": "assigned",
+    }
+    entry = record_status_change(
+        db_session,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        old_status="draft" if entity_type == "donation" else None,
+        new_status=status[entity_type],
+        changed_by_user_id=owner.user_id,
+        changed_at=datetime.now(timezone.utc) + timedelta(seconds=1),
+        reason="private history reason",
+    )
+    db_session.flush()
+
+    def override_db():
+        yield db_session
+
+    monkeypatch.setattr(
+        settings, "secret_key", SecretStr("meal138-local-test-key-only-1234567890"),
+    )
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+
+    def bearer(user):
+        return {"Authorization": f"Bearer {create_access_token(user.user_id)}"}
+
+    url = f"/api/v1/status-history/{entity_type}/{entity_id}"
+    with TestClient(app) as client:
+        yield SimpleNamespace(
+            client=client, bearer=bearer, url=url, entity_type=entity_type,
+            admin=admin, owner=owner, ngo=ngo, outsider=outsider,
+            unrelated_ngo=unrelated_ngo, memberships=memberships,
+            owner_org=owner_org, ngo_org=ngo_org, db=db_session,
+            entry=entry, expected_status=status[entity_type],
+        )
+
+
+def test_status_history_access(history_access):
+    context = history_access
+    client, bearer, url = context.client, context.bearer, context.url
+    entity_type, entry = context.entity_type, context.entry
+    admin, owner, ngo, outsider = context.admin, context.owner, context.ngo, context.outsider
+
+    for authorized_user in (admin, owner):
+        response = client.get(
+            url, headers=bearer(authorized_user), params={"page_size": 1},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert len(data) == 1
+        assert data[0]["status_history_id"] == entry.status_history_id
+        assert data[0]["new_status"] == context.expected_status
+        assert set(data[0]) == {
+            "status_history_id", "old_status", "new_status", "changed_at",
+        }
+
+    ngo_result = client.get(url, headers=bearer(ngo))
+    assert ngo_result.status_code == (404 if entity_type == "donation" else 200)
+
+    denied = client.get(url, headers=bearer(outsider))
+    missing = client.get(
+        f"/api/v1/status-history/{entity_type}/{2**63 - 1}",
+        headers=bearer(outsider),
+    )
+    assert denied.status_code == missing.status_code == 404
+    assert denied.json() == missing.json()
+    assert client.get(url).status_code == 401
+
+    if entity_type == "donation":
+        second = client.get(
+            url, headers=bearer(owner), params={"page": 2, "page_size": 1},
+        )
+        assert second.status_code == 200
+        assert second.json()["pagination"]["total_items"] == 2
+        assert second.json()["data"][0]["new_status"] == "draft"
+
+
+@pytest.mark.parametrize("party", ["admin", "owner", "ngo"])
+def test_status_history_denies_suspended_accounts(history_access, party):
+    context = history_access
+    user = getattr(context, party)
+    headers = context.bearer(user)
+    user.account_status = AccountStatus.suspended
+    context.db.flush()
+
+    response = context.client.get(context.url, headers=headers)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.parametrize("party", ["owner", "ngo"])
+@pytest.mark.parametrize("member_status", ["removed", "invited"])
+def test_status_history_denies_inactive_memberships(history_access, party, member_status):
+    context = history_access
+    user = getattr(context, party)
+    headers = context.bearer(user)
+    context.memberships[user.user_id].member_status = member_status
+    context.db.flush()
+
+    response = context.client.get(context.url, headers=headers)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.parametrize("party", ["owner", "ngo"])
+def test_status_history_denies_suspended_organizations(history_access, party):
+    context = history_access
+    user = getattr(context, party)
+    organization = context.owner_org if party == "owner" else context.ngo_org
+    headers = context.bearer(user)
+    organization.verification_status = VerificationStatus.suspended
+    context.db.flush()
+
+    response = context.client.get(context.url, headers=headers)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_status_history_hides_resources_from_unrelated_ngo(history_access):
+    context = history_access
+    headers = context.bearer(context.unrelated_ngo)
+    denied = context.client.get(context.url, headers=headers)
+    missing = context.client.get(
+        f"/api/v1/status-history/{context.entity_type}/{2**63 - 1}",
+        headers=headers,
+    )
+    assert denied.status_code == missing.status_code == 404
+    assert denied.json() == missing.json()
+    assert denied.json()["error"]["code"] == "NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    "path_override, params, invalid_field",
+    [
+        ("unknown/1", {}, "entity_type"),
+        ("donation/0", {}, "entity_id"),
+        ("donation/-1", {}, "entity_id"),
+        ("donation/not-an-id", {}, "entity_id"),
+        (f"donation/{2**63}", {}, "entity_id"),
+        (None, {"page": 0}, "page"),
+        (None, {"page": -1}, "page"),
+        (None, {"page": "invalid"}, "page"),
+        (None, {"page": 2**31}, "page"),
+        (None, {"page_size": 0}, "page_size"),
+        (None, {"page_size": 101}, "page_size"),
+        (None, {"page_size": "invalid"}, "page_size"),
+    ],
+)
+def test_status_history_invalid_parameters(history_access, path_override, params, invalid_field):
+    context = history_access
+    url = context.url if path_override is None else f"/api/v1/status-history/{path_override}"
+    response = context.client.get(url, headers=context.bearer(context.admin), params=params)
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert any(field["field"] == invalid_field for field in error["fields"])
+
+
+def test_status_history_empty_page_preserves_totals(history_access):
+    context = history_access
+    headers = context.bearer(context.owner)
+    first = context.client.get(context.url, headers=headers).json()
+    assert first["pagination"]["total_items"] == (2 if context.entity_type == "donation" else 1)
+
+    response = context.client.get(
+        context.url, headers=headers, params={"page": 2**31 - 1, "page_size": 100},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [],
+        "pagination": {
+            "page": 2**31 - 1,
+            "page_size": 100,
+            "total_items": first["pagination"]["total_items"],
+            "total_pages": 1,
+        },
+    }
+
+
+def test_status_history_router_preserves_develop_endpoints():
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    expected = {
+        "/api/v1/status-history/{entity_type}/{entity_id}": "get",
+        "/api/v1/restaurant/dashboard": "get",
+        "/api/v1/restaurant/donations": "get",
+        "/api/v1/donations/{donation_id}/requests": "get",
+        "/api/v1/requests/{request_id}/approve": "post",
+        "/api/v1/requests/{request_id}/reject": "post",
+    }
+    for path, method in expected.items():
+        assert method in paths[path], f"Missing {method.upper()} {path}"

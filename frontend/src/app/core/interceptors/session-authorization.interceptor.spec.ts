@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import {
   HttpClient,
   provideHttpClient,
@@ -96,6 +97,29 @@ describe('SessionAuthorizationInterceptor', () => {
     controller.verify();
     session.clear();
   });
+
+  it.each([401, 403])(
+    'ignores stale %i side effects after signing in again with the same token',
+    status => {
+      const error = vi.fn();
+      const refresh = vi.spyOn(session, 'refreshAccountContext').mockReturnValue(of(false));
+      http.get('/api/v1/donations?page=1', { headers }).subscribe({ error });
+      const pending = controller.expectOne('/api/v1/donations?page=1');
+
+      session.clear();
+      session.establishSession(restaurant, 'test-token', 1800);
+      const version = session.sessionGeneration();
+      pending.flush({}, { status, statusText: 'Old session' });
+
+      expect(refresh).not.toHaveBeenCalled();
+      expect(session.isAuthenticated()).toBe(true);
+      expect(session.accessToken()).toBe('test-token');
+      expect(session.sessionGeneration()).toBe(version);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0].status).toBe(status);
+      controller.expectNone('/api/v1/auth/me');
+    },
+  );
 
   it('allows successful authorized requests', () => {
     const next = vi.fn();
@@ -354,6 +378,50 @@ describe('SessionAuthorizationInterceptor', () => {
     controller.expectNone('/api/v1/donations');
     controller.expectNone('/api/v1/donations/1/publish');
   });
+
+
+  it.each([401, 403])(
+    'keeps a same-token replacement session after a stale %s',
+    status => {
+      const error = vi.fn();
+      http.get('/api/v1/donations', { headers }).subscribe({ error });
+      const stale = controller.expectOne('/api/v1/donations');
+
+      session.clear();
+      session.establishSession(restaurant, 'test-token', 1800);
+      const generation = session.sessionGeneration();
+
+      stale.flush({}, { status, statusText: 'Denied' });
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0].status).toBe(status);
+      expect(session.sessionGeneration()).toBe(generation);
+      expect(session.isAuthenticated()).toBe(true);
+      expect(session.accessToken()).toBe('test-token');
+      controller.expectNone('/api/v1/auth/me');
+    },
+  );
+
+  it.each([401, 403])(
+    'ignores a stale %s from account revalidation after same-token replacement',
+    status => {
+      const error = vi.fn();
+      http.get('/api/v1/donations', { headers }).subscribe({ error });
+      controller.expectOne('/api/v1/donations').flush(
+        {}, { status: 403, statusText: 'Forbidden' },
+      );
+      const refresh = controller.expectOne('/api/v1/auth/me');
+
+      session.clear();
+      session.establishSession(restaurant, 'test-token', 1800);
+      const generation = session.sessionGeneration();
+      refresh.flush({}, { status, statusText: 'Denied' });
+
+      expect(session.sessionGeneration()).toBe(generation);
+      expect(session.isAuthenticated()).toBe(true);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0].status).toBe(403);
+    },
+  );
 
   it('does not invalidate the session after unrelated server errors', () => {
     http.post('/api/v1/donations', {}, {

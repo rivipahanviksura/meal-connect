@@ -88,6 +88,7 @@ export class NavigationSessionService {
   });
 
   private readonly token = signal<string | null>(null);
+  private readonly generation = signal(0);
 
   private expirationTimer: ReturnType<typeof setTimeout> | null = null;
   private expiresAt: number | null = null;
@@ -98,6 +99,7 @@ export class NavigationSessionService {
   readonly session = this.state.asReadonly();
 
   readonly accessToken = this.token.asReadonly();
+  readonly sessionGeneration = this.generation.asReadonly();
 
   readonly account = computed<NavigationAccount | null>(() => {
     const current = this.state();
@@ -119,7 +121,8 @@ export class NavigationSessionService {
     canAccessAdminFeatures(this.account())
   );
 
-  private clearExpirationTimer(): void {
+  private resetSessionLifetime(): void {
+    this.generation.update((generation) => generation + 1);
     if (this.expirationTimer !== null) {
       clearTimeout(this.expirationTimer);
       this.expirationTimer = null;
@@ -144,6 +147,11 @@ export class NavigationSessionService {
       return;
     }
 
+    const previous = this.account();
+    if (previous && (previous.userId !== account.userId || previous.role !== account.role)) {
+      this.generation.update((generation) => generation + 1);
+    }
+
     this.state.set({
       status: 'authenticated',
       account,
@@ -157,7 +165,7 @@ export class NavigationSessionService {
     expiresIn: number,
     loginStartedAt: number = Date.now(),
   ): void {
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
 
     const expiresAt = calculateSessionExpiresAt(
       accessToken,
@@ -215,21 +223,21 @@ export class NavigationSessionService {
 
   setAnonymous(): void {
     this.contextVersion++;
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
     this.token.set(null);
     this.state.set({ status: 'anonymous' });
   }
 
   setLoading(): void {
     this.contextVersion++;
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
     this.token.set(null);
     this.state.set({ status: 'loading' });
   }
 
   setError(): void {
     this.contextVersion++;
-    this.clearExpirationTimer();
+    this.resetSessionLifetime();
     this.token.set(null);
     this.state.set({ status: 'error' });
   }
@@ -252,10 +260,12 @@ export class NavigationSessionService {
         return of(false);
       }
 
+      const generation = this.sessionGeneration();
       const requestVersion = ++this.contextVersion;
 
       const isCurrentRequest = (): boolean =>
         this.contextVersion === requestVersion &&
+        this.sessionGeneration() === generation &&
         this.accessToken() === accessToken &&
         !this.expireSessionIfNeeded();
 
