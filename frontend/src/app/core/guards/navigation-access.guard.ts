@@ -1,6 +1,7 @@
 
 import { inject } from '@angular/core';
 import {
+  type ActivatedRouteSnapshot,
   CanActivateFn,
   Router,
 } from '@angular/router';
@@ -9,6 +10,7 @@ import { NavigationSessionService } from '../services/navigation-session';
 
 import type {
   AccountRole,
+  NavigationAccount,
 } from '../models/navigation-account';
 
 import {
@@ -48,41 +50,60 @@ export function navigationAccessGuard(
       return router.createUrlTree(['/unauthorized']);
     }
 
-    const account = session.account;
-
-    if (!hasAllowedRole(account, allowedRoles)) {
-      return router.createUrlTree(['/unauthorized']);
-    }
-
-    let allowed = false;
-
-    switch (accessLevel) {
-      case 'authenticated':
-        allowed = true;
-        break;
-
-      case 'organization':
-        allowed =
-          account.role === 'admin'
-            ? canAccessAdminFeatures(account)
-            : canAccessOrganizationFeatures(account);
-        break;
-
-      case 'application-view':
-        allowed = canViewApplication(account);
-        break;
-
-      case 'application-edit':
-        allowed = canEditApplication(account);
-        break;
-
-      case 'application-start':
-        allowed = canStartApplication(account);
-        break;
-    }
-
-    return allowed
+    return canAccessRoute(session.account, allowedRoles, accessLevel)
       ? true
       : router.createUrlTree(['/unauthorized']);
   };
+}
+
+function canAccessRoute(
+  account: NavigationAccount,
+  allowedRoles: readonly AccountRole[],
+  accessLevel: NavigationAccessLevel,
+): boolean {
+  if (!hasAllowedRole(account, allowedRoles)) {
+    return false;
+  }
+
+  switch (accessLevel) {
+    case 'authenticated':
+      return true;
+    case 'organization':
+      return account.role === 'admin'
+        ? canAccessAdminFeatures(account)
+        : canAccessOrganizationFeatures(account);
+    case 'application-view':
+      return canViewApplication(account);
+    case 'application-edit':
+      return canEditApplication(account);
+    case 'application-start':
+      return canStartApplication(account);
+  }
+}
+
+// Declare the policy once for initial navigation and later account refreshes.
+export function protectedRoute(
+  allowedRoles: readonly AccountRole[],
+  accessLevel: NavigationAccessLevel = 'organization',
+) {
+  const guard = navigationAccessGuard(allowedRoles, accessLevel);
+  return {
+    canActivate: [guard],
+    canActivateChild: [guard],
+    data: { accessPolicy: { allowedRoles, accessLevel } },
+  };
+}
+
+export function canAccessActiveRoute(
+  route: ActivatedRouteSnapshot,
+  account: NavigationAccount,
+): boolean {
+  // Read each route's own policy, including protected parents of lazy pages.
+  const policy: ReturnType<typeof protectedRoute>['data']['accessPolicy'] | undefined =
+    route.routeConfig?.data?.['accessPolicy'];
+
+  if (policy && !canAccessRoute(account, policy.allowedRoles, policy.accessLevel)) {
+    return false;
+  }
+  return route.children.every(child => canAccessActiveRoute(child, account));
 }
