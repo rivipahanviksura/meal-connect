@@ -408,3 +408,194 @@ def test_private_verification_evidence_is_scoped_to_applicant(client, account_ty
         assert filename not in denied.text
         assert owner_details["contact_email"] not in denied.text
         assert b"QA private certificate" not in denied.content
+
+
+@pytest.mark.parametrize("account_type", ["business", "ngo"])
+def test_meal10_complete_registration_to_pending_verification_flow(
+    db,
+    client,
+    account_type,
+):
+    """Exercise the integrated public signup -> login -> application workflow."""
+
+    user_id, headers = register_and_sign_in(client, account_type)
+    user = db.get(User, user_id)
+
+    expected_role = (
+        UserRole.business_staff
+        if account_type == "business"
+        else UserRole.ngo_staff
+    )
+    assert user is not None
+    assert user.role == expected_role
+    assert user.account_status == AccountStatus.active
+    assert user.password_hash.startswith("$argon2id$")
+    assert user.password_hash != TEST_PASSWORD
+
+    # A registered account alone has no organization membership or privileges.
+    assert db.scalar(
+        select(OrganizationMembership.membership_id).where(
+            OrganizationMembership.user_id == user_id,
+        )
+    ) is None
+
+    initial_context = client.get("/api/v1/auth/me", headers=headers)
+    assert initial_context.status_code == 200, initial_context.text
+    assert initial_context.json()["data"]["organization_id"] is None
+    assert initial_context.json()["data"]["can_access_organization_features"] is False
+
+    # The authenticated account can create only the matching organization draft.
+    details = organization_details(account_type)
+    created = client.post(APPLICATIONS, headers=headers, json=details)
+    assert created.status_code == 201, created.text
+    created_data = created.json()["data"]
+    application_id = created_data["application_id"]
+    assert created_data["organization_id"] == application_id
+    assert created_data["status"] == "draft"
+
+    membership = db.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.user_id == user_id,
+            OrganizationMembership.organization_id == application_id,
+        )
+    )
+    assert membership is not None
+    assert membership.membership_role == MembershipRole.owner
+    assert membership.member_status == MemberStatus.invited
+
+    draft_context = client.get("/api/v1/auth/me", headers=headers)
+    assert draft_context.status_code == 200, draft_context.text
+    assert draft_context.json()["data"]["application_status"] == "draft"
+    assert draft_context.json()["data"]["can_access_organization_features"] is False
+
+    # Upload the required evidence through the authenticated multipart API.
+    required_documents = ["registration_certificate"]
+    if account_type == "business":
+        required_documents.extend(
+            ["food_premises_certificate", "trade_licence"]
+        )
+
+    for document_type in required_documents:
+        filename = f"meal10-{account_type}-{document_type}-{uuid4().hex}.pdf"
+        uploaded = client.post(
+            f"{APPLICATIONS}/{application_id}/documents",
+            headers=headers,
+            data={"document_type": document_type},
+            files={
+                "file": (
+                    filename,
+                    b"%PDF-1.4\nMEAL-10 integration evidence",
+                    "application/pdf",
+                )
+            },
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        assert uploaded.json()["data"]["document_type"] == document_type
+        assert "storage_key" not in uploaded.json()["data"]
+
+    # Submission persists a reviewable application without promoting access.
+    submitted = client.post(
+        f"{APPLICATIONS}/{application_id}/submit",
+        headers=headers,
+        json={},
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["data"]["status"] == "pending_verification"
+
+    own_application = client.get(
+        f"{APPLICATIONS}/me",
+        headers=headers,
+    )
+    assert own_application.status_code == 200, own_application.text
+    application = own_application.json()["data"][0]
+    assert application["application_id"] == application_id
+    assert application["organization_id"] == application_id
+    assert application["status"] == "pending_verification"
+    assert {
+        document["document_type"]
+        for document in application["documents"]
+    } >= set(required_documents)
+
+    pending_context = client.get("/api/v1/auth/me", headers=headers)
+    assert pending_context.status_code == 200, pending_context.text
+    assert pending_context.json()["data"]["application_status"] == "pending_verification"
+    assert pending_context.json()["data"]["can_access_organization_features"] is False
+
+    # Backend authorization remains authoritative while verification is pending.
+    protected = (
+        client.get("/api/v1/restaurant/dashboard", headers=headers)
+        if account_type == "business"
+        else client.get("/api/v1/donations", headers=headers)
+    )
+    assert protected.status_code == 403, protected.text
+    assert protected.json()["error"]["code"] == "FORBIDDEN"
+
+    # Neither registration nor application submission changes the server role.
+    db.refresh(user)
+    assert user.role == expected_role
+    assert user.account_status == AccountStatus.active
+
+
+@pytest.mark.parametrize(
+    "extra_fields",
+    [
+        {"account_type": "volunteer"},
+        {"account_type": "admin"},
+        {"role": "admin"},
+        {"account_status": "active"},
+        {"organization_id": 123},
+        {"membership_role": "owner"},
+        {"verification_status": "approved"},
+    ],
+)
+def test_meal10_public_registration_rejects_unsupported_or_privileged_fields(
+    db,
+    client,
+    extra_fields,
+):
+    email = f"meal10-invalid-{uuid4().hex}@example.com"
+    payload = {
+        "first_name": "MEAL",
+        "last_name": "Applicant",
+        "email": email,
+        "password": TEST_PASSWORD,
+        "account_type": "business",
+        **extra_fields,
+    }
+
+    response = client.post("/api/v1/auth/register", json=payload)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert db.scalar(
+        select(User.user_id).where(User.email == email)
+    ) is None
+
+
+def test_meal10_duplicate_registration_email_is_rejected_case_insensitively(
+    db,
+    client,
+):
+    email = f"meal10-duplicate-{uuid4().hex}@example.com"
+    payload = {
+        "first_name": "MEAL",
+        "last_name": "Applicant",
+        "email": email,
+        "password": TEST_PASSWORD,
+        "account_type": "ngo",
+    }
+
+    created = client.post("/api/v1/auth/register", json=payload)
+    assert created.status_code == 201, created.text
+    assert "password" not in created.text
+    assert "password_hash" not in created.text
+
+    duplicate = client.post(
+        "/api/v1/auth/register",
+        json={**payload, "email": email.upper()},
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["code"] == "ALREADY_EXISTS"
+    assert db.scalar(
+        select(User.user_id).where(User.email == email)
+    ) == created.json()["data"]["user_id"]
