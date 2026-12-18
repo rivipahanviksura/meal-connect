@@ -2755,6 +2755,107 @@ describe('AdminDashboardComponent', () => {
   });
 
   // ==========================================
+  // MEAL-28 Server-side record discovery
+  // ==========================================
+
+  it('searches and filters accounts across server-side pages', () => {
+    component.accountSearch.set('  user@example.com  ');
+    component.setAccountRoleFilter('business_staff');
+    component.setAccountStatusFilter('suspended');
+
+    component.applyAccountFilters();
+
+    const request = httpMock.expectOne((req) => req.url === '/api/v1/admin/users');
+    expect(request.request.params.get('page')).toBe('1');
+    expect(request.request.params.get('search')).toBe('user@example.com');
+    expect(request.request.params.get('role')).toBe('business_staff');
+    expect(request.request.params.get('account_status')).toBe('suspended');
+
+    request.flush({
+      data: [],
+      pagination: { page: 1, page_size: 20, total_items: 0, total_pages: 0 },
+    });
+  });
+
+  it('searches and filters organization records on the server', () => {
+    component.organizationSearch.set('  Sunrise  ');
+    component.setOrganizationTypeFilter('restaurant');
+    component.setOrganizationStatusFilter('approved');
+    component.setOrganizationDraftFilter('submitted');
+
+    component.applyOrganizationFilters();
+
+    const request = httpMock.expectOne((req) => req.url === '/api/v1/admin/organizations');
+    expect(request.request.params.get('page')).toBe('1');
+    expect(request.request.params.get('search')).toBe('Sunrise');
+    expect(request.request.params.get('organization_type')).toBe('restaurant');
+    expect(request.request.params.get('verification_status')).toBe('approved');
+    expect(request.request.params.get('is_draft')).toBe('false');
+
+    request.flush({
+      data: [],
+      pagination: { page: 1, page_size: 20, total_items: 0, total_pages: 0 },
+    });
+  });
+
+  it('searches and filters donation records on the server', () => {
+    component.donationSearch.set('  rice  ');
+    component.setDonationStatusFilter('available');
+
+    component.applyDonationFilters();
+
+    const request = httpMock.expectOne((req) => req.url === '/api/v1/admin/donations');
+    expect(request.request.params.get('page')).toBe('1');
+    expect(request.request.params.get('search')).toBe('rice');
+    expect(request.request.params.get('status')).toBe('available');
+
+    request.flush({
+      data: [],
+      pagination: { page: 1, page_size: 20, total_items: 0, total_pages: 0 },
+    });
+  });
+
+  it('searches and filters donation requests on the server', () => {
+    component.requestSearch.set('  Hope NGO  ');
+    component.setRequestStatusFilter('pending');
+
+    component.applyRequestFilters();
+
+    const request = httpMock.expectOne((req) => req.url === '/api/v1/admin/requests');
+    expect(request.request.params.get('page')).toBe('1');
+    expect(request.request.params.get('search')).toBe('Hope NGO');
+    expect(request.request.params.get('status')).toBe('pending');
+
+    request.flush({
+      data: [],
+      pagination: { page: 1, page_size: 20, total_items: 0, total_pages: 0 },
+    });
+  });
+
+  it('clears account filters and reloads the first page', () => {
+    component.accountSearch.set('old search');
+    component.setAccountRoleFilter('ngo_staff');
+    component.setAccountStatusFilter('disabled');
+
+    component.clearAccountFilters();
+
+    expect(component.accountSearch()).toBe('');
+    expect(component.accountRoleFilter()).toBe('');
+    expect(component.accountStatusFilter()).toBe('');
+
+    const request = httpMock.expectOne((req) => req.url === '/api/v1/admin/users');
+    expect(request.request.params.get('page')).toBe('1');
+    expect(request.request.params.has('search')).toBe(false);
+    expect(request.request.params.has('role')).toBe(false);
+    expect(request.request.params.has('account_status')).toBe(false);
+
+    request.flush({
+      data: [],
+      pagination: { page: 1, page_size: 20, total_items: 0, total_pages: 0 },
+    });
+  });
+
+  // ==========================================
   // HTTP Subscription Lifecycle Safety
   // ==========================================
 

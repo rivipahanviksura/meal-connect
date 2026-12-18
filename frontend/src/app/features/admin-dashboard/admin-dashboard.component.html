@@ -306,6 +306,56 @@
           </button>
         </div>
 
+        <div class="filters" role="search" aria-label="Filter organization records">
+          <input
+            type="search"
+            aria-label="Search organizations"
+            placeholder="Search name or registration number..."
+            [ngModel]="organizationSearch()"
+            (ngModelChange)="organizationSearch.set($event)"
+            [disabled]="organizationsLoading()"
+          />
+          <select
+            aria-label="Organization type filter"
+            [ngModel]="organizationTypeFilter()"
+            (ngModelChange)="setOrganizationTypeFilter($event)"
+            [disabled]="organizationsLoading()"
+          >
+            <option value="">All organization types</option>
+            <option value="restaurant">Restaurant</option>
+            <option value="bakery">Bakery</option>
+            <option value="ngo">NGO</option>
+          </select>
+          <select
+            aria-label="Organization verification status filter"
+            [ngModel]="organizationStatusFilter()"
+            (ngModelChange)="setOrganizationStatusFilter($event)"
+            [disabled]="organizationsLoading()"
+          >
+            <option value="">All verification statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="suspended">Suspended</option>
+          </select>
+          <select
+            aria-label="Organization submission filter"
+            [ngModel]="organizationDraftFilter()"
+            (ngModelChange)="setOrganizationDraftFilter($event)"
+            [disabled]="organizationsLoading()"
+          >
+            <option value="">All records</option>
+            <option value="draft">Drafts</option>
+            <option value="submitted">Submitted</option>
+          </select>
+          <button type="button" (click)="applyOrganizationFilters()" [disabled]="organizationsLoading()">
+            Search
+          </button>
+          <button type="button" (click)="clearOrganizationFilters()" [disabled]="organizationsLoading()">
+            Clear
+          </button>
+        </div>
+
         @if (organizationsLoading()) {
           <p role="status">Loading organization records...</p>
         } @else if (organizationsError(); as message) {
@@ -868,6 +918,46 @@
           </button>
         </div>
 
+        <div class="filters" role="search" aria-label="Filter user accounts">
+          <input
+            type="search"
+            aria-label="Search user accounts"
+            placeholder="Search name or email..."
+            [ngModel]="accountSearch()"
+            (ngModelChange)="accountSearch.set($event)"
+            [disabled]="usersLoading() || moderationSubmitting()"
+          />
+          <select
+            aria-label="Account role filter"
+            [ngModel]="accountRoleFilter()"
+            (ngModelChange)="setAccountRoleFilter($event)"
+            [disabled]="usersLoading() || moderationSubmitting()"
+          >
+            <option value="">All roles</option>
+            <option value="business_staff">Business staff</option>
+            <option value="ngo_staff">NGO staff</option>
+            <option value="volunteer">Volunteer</option>
+            <option value="admin">Administrator</option>
+          </select>
+          <select
+            aria-label="Account status filter"
+            [ngModel]="accountStatusFilter()"
+            (ngModelChange)="setAccountStatusFilter($event)"
+            [disabled]="usersLoading() || moderationSubmitting()"
+          >
+            <option value="">All account statuses</option>
+            <option value="active">Active</option>
+            <option value="suspended">Suspended</option>
+            <option value="disabled">Disabled</option>
+          </select>
+          <button type="button" (click)="applyAccountFilters()" [disabled]="usersLoading() || moderationSubmitting()">
+            Search
+          </button>
+          <button type="button" (click)="clearAccountFilters()" [disabled]="usersLoading() || moderationSubmitting()">
+            Clear
+          </button>
+        </div>
+
         @if (usersLoading()) {
           <p role="status">Loading user accounts...</p>
         } @else if (usersError(); as message) {
@@ -1065,6 +1155,38 @@
           </button>
         </div>
 
+        <div class="filters" role="search" aria-label="Filter donation records">
+          <input
+            type="search"
+            aria-label="Search donations"
+            placeholder="Search donation or organization..."
+            [ngModel]="donationSearch()"
+            (ngModelChange)="donationSearch.set($event)"
+            [disabled]="donationsLoading()"
+          />
+          <select
+            aria-label="Donation status filter"
+            [ngModel]="donationStatusFilter()"
+            (ngModelChange)="setDonationStatusFilter($event)"
+            [disabled]="donationsLoading()"
+          >
+            <option value="">All donation statuses</option>
+            <option value="draft">Draft</option>
+            <option value="available">Available</option>
+            <option value="partially_allocated">Partially allocated</option>
+            <option value="fully_allocated">Fully allocated</option>
+            <option value="collected">Collected</option>
+            <option value="expired">Expired</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <button type="button" (click)="applyDonationFilters()" [disabled]="donationsLoading()">
+            Search
+          </button>
+          <button type="button" (click)="clearDonationFilters()" [disabled]="donationsLoading()">
+            Clear
+          </button>
+        </div>
+
         @if (donationsLoading()) {
           <p role="status">Loading donation records...</p>
         } @else if (donationsError(); as message) {
@@ -1178,6 +1300,36 @@
             [disabled]="requestsLoading()"
           >
             Refresh
+          </button>
+        </div>
+
+        <div class="filters" role="search" aria-label="Filter donation requests">
+          <input
+            type="search"
+            aria-label="Search donation requests"
+            placeholder="Search donation or NGO..."
+            [ngModel]="requestSearch()"
+            (ngModelChange)="requestSearch.set($event)"
+            [disabled]="requestsLoading()"
+          />
+          <select
+            aria-label="Donation request status filter"
+            [ngModel]="requestStatusFilter()"
+            (ngModelChange)="setRequestStatusFilter($event)"
+            [disabled]="requestsLoading()"
+          >
+            <option value="">All request statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="cancelled">Cancelled</option>
+            <option value="fulfilled">Fulfilled</option>
+          </select>
+          <button type="button" (click)="applyRequestFilters()" [disabled]="requestsLoading()">
+            Search
+          </button>
+          <button type="button" (click)="clearRequestFilters()" [disabled]="requestsLoading()">
+            Clear
           </button>
         </div>
 
