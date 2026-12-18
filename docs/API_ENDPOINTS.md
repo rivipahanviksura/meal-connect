@@ -405,7 +405,51 @@ PIN verification and Restaurant handover confirmation are separate operations. F
 | `GET` | `/notifications/me` | Authenticated | `page?`, `page_size?`, `is_read?` | `200`; recipient-only paginated notifications |
 | `PATCH` | `/notifications/{notification_id}` | Notification recipient | `is_read: true` | `200`; set `read_at` on server |
 | `GET` | `/reports/summary` | Admin | `from?`, `to?` | `200`; donation, request, pickup, distributions and beneficiaries summary |
-| `GET` | `/status-history/{entity_type}/{entity_id}` | Admin / authorized actor | Pagination | `200`; scoped history; approved entity types only |
+| `GET` | `/status-history/{entity_type}/{entity_id}` | Active Admin / authorized owner or participant | `page?`, `page_size?` | **Implemented (MEAL-138)**; `200`; scoped, paginated history |
+
+**MEAL-138 — authorized status history**
+
+`GET /api/v1/status-history/{entity_type}/{entity_id}` requires a valid bearer JWT and an active account. For business and NGO staff, the backend resolves the organization from the account's single active membership; the organization must be approved, match the account role and have a permitted membership role.
+
+| Caller | Donation history | Donation request history | Pickup history |
+|---|---|---|---|
+| Active Admin | Any existing donation | Any existing request | Any existing pickup |
+| Approved restaurant/bakery staff (owner, manager, staff) | Own organization's donation | Requests for own organization's donations | Pickups for requests on own organization's donations |
+| Approved NGO staff (owner, manager, staff, coordinator) | **Not permitted**, even with a related request | Own organization's requests | Pickups associated with own organization's requests |
+
+Related NGOs intentionally cannot read donation-level history under the confirmed least-privilege policy. An otherwise authorized caller requesting a missing or unrelated resource receives the same `404 NOT_FOUND` response; this avoids revealing resource existence.
+
+- `entity_type`: one of `donation`, `donation_request`, `pickup`.
+- `entity_id`: integer from 1 to 9223372036854775807.
+- `page`: integer from 1 to 2147483647, default 1.
+- `page_size`: integer from 1 to 100, default 20.
+- Rows are ordered by `changed_at` descending, then `status_history_id` descending. Empty pages return an empty data array; totals describe the entire matching history.
+- Only `status_history_id`, `old_status`, `new_status`, and UTC `changed_at` are returned. Internal reasons and actor IDs are never included, even for Admins.
+
+Example `200` response:
+
+```json
+{
+  "data": [
+    {
+      "status_history_id": 42,
+      "old_status": "draft",
+      "new_status": "available",
+      "changed_at": "2026-11-06T09:00:00Z"
+    }
+  ],
+  "pagination": {"page": 1, "page_size": 20, "total_items": 1, "total_pages": 1}
+}
+```
+
+| HTTP status | Error code | Condition |
+|---|---|---|
+| 401 | `AUTH_REQUIRED` | Missing/invalid/expired JWT or unknown account |
+| 403 | `FORBIDDEN` | Inactive account, unsupported role, missing/revoked membership, disallowed membership role or unapproved organization |
+| 404 | `NOT_FOUND` | Resource missing or outside the caller's permitted scope |
+| 422 | `VALIDATION_ERROR` | Invalid entity type, ID, page or page size |
+
+Errors follow the canonical error envelope. The endpoint is read-only and does not change history or lifecycle state.
 
 Reports must derive from durable DB records. **Do not sum incompatible quantity units**, e.g., `kg` and `portions`. `status_history` and `notifications` polymorphic references must be validated server-side.
 
