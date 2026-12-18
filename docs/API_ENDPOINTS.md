@@ -616,3 +616,21 @@ test coverage, and known limitations, refer to:
 Account activation and moderation remain within MEAL-144.
 The account listing contract must be coordinated with MEAL-144
 during integration to avoid redundant frontend dependencies.
+
+
+---
+
+## MEAL-234 — Restaurant Dashboard and My Donations (implemented contract)
+
+**Status:** Backend implementation is present on the feature branch pending review and test execution.
+
+| Method | Path | Access | Behavior |
+|---|---|---|---|
+| GET | `/restaurant/dashboard` | Active, verified Restaurant member | Organization-scoped persisted status counts and up to five recent donations |
+| GET | `/restaurant/donations` | Active, verified Restaurant member | Organization-scoped, filterable, sortable and paginated donation list |
+
+Dashboard `data` includes `total`, `active`, `draft`, `available`, `partially_allocated`, `fully_allocated`, `collected`, `expired`, and `cancelled`. Active means `available + partially_allocated + fully_allocated`.
+
+The dashboard also returns `recent_donations` (maximum five), ordered by `created_at DESC, donation_id DESC`. Donation list query parameters are `status`, `page`, `page_size` (1–100), and `sort` (`created_at`, `-created_at`, `pickup_deadline`, `-pickup_deadline`). Each list item includes total, allocated and computed remaining quantity, unit, pickup deadline and status. Both endpoints derive organization ownership from the authenticated membership; no client-supplied organization ID is trusted.
+
+See [MEAL-234 Restaurant Dashboard API](./MEAL-234_RESTAURANT_DASHBOARD_API.md) for the complete response and security contract.
