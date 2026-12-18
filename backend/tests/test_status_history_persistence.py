@@ -588,10 +588,13 @@ def test_creation_rolls_back_when_history_fails(
     assert saved is None
 
 
-@pytest.mark.parametrize("entity_type", ["donation", "donation_request", "pickup"])
-def test_status_history_access(
-    db_session, actor_and_organization, donation, monkeypatch, entity_type,
+@pytest.fixture(params=["donation", "donation_request", "pickup"])
+def history_access(
+    db_session, actor_and_organization, donation, monkeypatch, request,
 ):
+    from types import SimpleNamespace
+
+    entity_type = request.param
     from fastapi.testclient import TestClient
     from pydantic import SecretStr
 
@@ -639,16 +642,22 @@ def test_status_history_access(
     other_org = add_org(outsider, OrganizationType.restaurant)
     ngo = add_user(UserRole.ngo_staff)
     ngo_org = add_org(ngo, OrganizationType.ngo)
+    unrelated_ngo = add_user(UserRole.ngo_staff)
+    unrelated_org = add_org(unrelated_ngo, OrganizationType.ngo)
 
-    for user, organization in ((owner, owner_org), (outsider, other_org), (ngo, ngo_org)):
-        db_session.add(
-            OrganizationMembership(
-                user_id=user.user_id,
-                organization_id=organization.organization_id,
-                membership_role=MembershipRole.owner,
-                member_status=MemberStatus.active,
-            )
+    memberships = {}
+    for user, organization in (
+        (owner, owner_org), (outsider, other_org), (ngo, ngo_org),
+        (unrelated_ngo, unrelated_org),
+    ):
+        membership = OrganizationMembership(
+            user_id=user.user_id,
+            organization_id=organization.organization_id,
+            membership_role=MembershipRole.owner,
+            member_status=MemberStatus.active,
         )
+        db_session.add(membership)
+        memberships[user.user_id] = membership
 
     # Give the NGO a related request for every entity, including donation.
     # Its relationship does not grant access to donation-level history.
@@ -699,35 +708,104 @@ def test_status_history_access(
 
     url = f"/api/v1/status-history/{entity_type}/{entity_id}"
     with TestClient(app) as client:
-        for authorized_user in (admin, owner):
-            response = client.get(
-                url, headers=bearer(authorized_user), params={"page_size": 1},
-            )
-            assert response.status_code == 200, response.text
-            data = response.json()["data"]
-            assert len(data) == 1
-            assert data[0]["status_history_id"] == entry.status_history_id
-            assert data[0]["new_status"] == status[entity_type]
-            assert set(data[0]) == {
-                "status_history_id", "old_status", "new_status", "changed_at",
-            }
-
-        ngo_result = client.get(url, headers=bearer(ngo))
-        assert ngo_result.status_code == (404 if entity_type == "donation" else 200)
-
-        denied = client.get(url, headers=bearer(outsider))
-        missing = client.get(
-            f"/api/v1/status-history/{entity_type}/{2**63 - 1}",
-            headers=bearer(outsider),
+        yield SimpleNamespace(
+            client=client, bearer=bearer, url=url, entity_type=entity_type,
+            admin=admin, owner=owner, ngo=ngo, outsider=outsider,
+            unrelated_ngo=unrelated_ngo, memberships=memberships,
+            owner_org=owner_org, ngo_org=ngo_org, db=db_session,
+            entry=entry, expected_status=status[entity_type],
         )
-        assert denied.status_code == missing.status_code == 404
-        assert denied.json() == missing.json()
-        assert client.get(url).status_code == 401
 
-        if entity_type == "donation":
-            second = client.get(
-                url, headers=bearer(owner), params={"page": 2, "page_size": 1},
-            )
-            assert second.status_code == 200
-            assert second.json()["pagination"]["total_items"] == 2
-            assert second.json()["data"][0]["new_status"] == "draft"
+
+def test_status_history_access(history_access):
+    context = history_access
+    client, bearer, url = context.client, context.bearer, context.url
+    entity_type, entry = context.entity_type, context.entry
+    admin, owner, ngo, outsider = context.admin, context.owner, context.ngo, context.outsider
+
+    for authorized_user in (admin, owner):
+        response = client.get(
+            url, headers=bearer(authorized_user), params={"page_size": 1},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert len(data) == 1
+        assert data[0]["status_history_id"] == entry.status_history_id
+        assert data[0]["new_status"] == context.expected_status
+        assert set(data[0]) == {
+            "status_history_id", "old_status", "new_status", "changed_at",
+        }
+
+    ngo_result = client.get(url, headers=bearer(ngo))
+    assert ngo_result.status_code == (404 if entity_type == "donation" else 200)
+
+    denied = client.get(url, headers=bearer(outsider))
+    missing = client.get(
+        f"/api/v1/status-history/{entity_type}/{2**63 - 1}",
+        headers=bearer(outsider),
+    )
+    assert denied.status_code == missing.status_code == 404
+    assert denied.json() == missing.json()
+    assert client.get(url).status_code == 401
+
+    if entity_type == "donation":
+        second = client.get(
+            url, headers=bearer(owner), params={"page": 2, "page_size": 1},
+        )
+        assert second.status_code == 200
+        assert second.json()["pagination"]["total_items"] == 2
+        assert second.json()["data"][0]["new_status"] == "draft"
+
+
+@pytest.mark.parametrize("party", ["admin", "owner", "ngo"])
+def test_status_history_denies_suspended_accounts(history_access, party):
+    context = history_access
+    user = getattr(context, party)
+    headers = context.bearer(user)
+    user.account_status = AccountStatus.suspended
+    context.db.flush()
+
+    response = context.client.get(context.url, headers=headers)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.parametrize("party", ["owner", "ngo"])
+@pytest.mark.parametrize("member_status", ["removed", "invited"])
+def test_status_history_denies_inactive_memberships(history_access, party, member_status):
+    context = history_access
+    user = getattr(context, party)
+    headers = context.bearer(user)
+    context.memberships[user.user_id].member_status = member_status
+    context.db.flush()
+
+    response = context.client.get(context.url, headers=headers)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.parametrize("party", ["owner", "ngo"])
+def test_status_history_denies_suspended_organizations(history_access, party):
+    context = history_access
+    user = getattr(context, party)
+    organization = context.owner_org if party == "owner" else context.ngo_org
+    headers = context.bearer(user)
+    organization.verification_status = VerificationStatus.suspended
+    context.db.flush()
+
+    response = context.client.get(context.url, headers=headers)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_status_history_hides_resources_from_unrelated_ngo(history_access):
+    context = history_access
+    headers = context.bearer(context.unrelated_ngo)
+    denied = context.client.get(context.url, headers=headers)
+    missing = context.client.get(
+        f"/api/v1/status-history/{context.entity_type}/{2**63 - 1}",
+        headers=headers,
+    )
+    assert denied.status_code == missing.status_code == 404
+    assert denied.json() == missing.json()
+    assert denied.json()["error"]["code"] == "NOT_FOUND"
