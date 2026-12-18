@@ -12,6 +12,10 @@ import {
   AdminApplicationQueueItem,
   AdminDecisionType,
   AdminDocumentDecision,
+  AdminAccountStatus,
+  AdminUserRole,
+  AdminDonationStatus,
+  AdminRequestStatus,
   AdminDonationRecord,
   AdminHistoryEntity,
   AdminHistoryRecord,
@@ -158,6 +162,17 @@ export class AdminDashboardComponent implements OnInit {
     this.historyError.set(null);
     this.historyLoading.set(false);
     this.historyFilter.set('');
+    this.accountSearch.set('');
+    this.accountRoleFilter.set('');
+    this.accountStatusFilter.set('');
+    this.organizationSearch.set('');
+    this.organizationTypeFilter.set('');
+    this.organizationStatusFilter.set('');
+    this.organizationDraftFilter.set('');
+    this.donationSearch.set('');
+    this.donationStatusFilter.set('');
+    this.requestSearch.set('');
+    this.requestStatusFilter.set('');
     this.activeTab.set('organizations');
   }
 
@@ -185,6 +200,23 @@ export class AdminDashboardComponent implements OnInit {
   readonly organizationRecords = signal<AdminOrganizationRecord[]>([]);
   readonly donationRecords = signal<AdminDonationRecord[]>([]);
   readonly requestRecords = signal<AdminRequestRecord[]>([]);
+
+  // Server-side record search and filters. Values are sent to the authorized
+  // admin APIs so filtering works across every page, not just the visible rows.
+  readonly accountSearch = signal('');
+  readonly accountRoleFilter = signal<AdminUserRole | ''>('');
+  readonly accountStatusFilter = signal<AdminAccountStatus | ''>('');
+
+  readonly organizationSearch = signal('');
+  readonly organizationTypeFilter = signal<AdminOrgType | ''>('');
+  readonly organizationStatusFilter = signal<AdminVerificationStatus | ''>('');
+  readonly organizationDraftFilter = signal<'' | 'draft' | 'submitted'>('');
+
+  readonly donationSearch = signal('');
+  readonly donationStatusFilter = signal<AdminDonationStatus | ''>('');
+
+  readonly requestSearch = signal('');
+  readonly requestStatusFilter = signal<AdminRequestStatus | ''>('');
 
   // Record loading state
 
@@ -380,6 +412,9 @@ export class AdminDashboardComponent implements OnInit {
       this.service.getUsers({
         page,
         page_size: 20,
+        search: this.accountSearch().trim() || undefined,
+        role: this.accountRoleFilter() || undefined,
+        account_status: this.accountStatusFilter() || undefined,
       }),
     ).subscribe({
       next: (response) => {
@@ -392,6 +427,25 @@ export class AdminDashboardComponent implements OnInit {
         this.usersLoading.set(false);
       },
     });
+  }
+
+  applyAccountFilters(): void {
+    this.loadUsers(1);
+  }
+
+  clearAccountFilters(): void {
+    this.accountSearch.set('');
+    this.accountRoleFilter.set('');
+    this.accountStatusFilter.set('');
+    this.loadUsers(1);
+  }
+
+  setAccountRoleFilter(value: string): void {
+    this.accountRoleFilter.set(value as AdminUserRole | '');
+  }
+
+  setAccountStatusFilter(value: string): void {
+    this.accountStatusFilter.set(value as AdminAccountStatus | '');
   }
 
   openModeration(account: AdminUserRecord): void {
@@ -495,6 +549,15 @@ export class AdminDashboardComponent implements OnInit {
       this.service.getOrganizations({
         page,
         page_size: 20,
+        search: this.organizationSearch().trim() || undefined,
+        organization_type: this.organizationTypeFilter() || undefined,
+        verification_status: this.organizationStatusFilter() || undefined,
+        is_draft:
+          this.organizationDraftFilter() === 'draft'
+            ? true
+            : this.organizationDraftFilter() === 'submitted'
+              ? false
+              : undefined,
       }),
     ).subscribe({
       next: (response) => {
@@ -507,6 +570,30 @@ export class AdminDashboardComponent implements OnInit {
         this.organizationsLoading.set(false);
       },
     });
+  }
+
+  applyOrganizationFilters(): void {
+    this.loadOrganizations(1);
+  }
+
+  clearOrganizationFilters(): void {
+    this.organizationSearch.set('');
+    this.organizationTypeFilter.set('');
+    this.organizationStatusFilter.set('');
+    this.organizationDraftFilter.set('');
+    this.loadOrganizations(1);
+  }
+
+  setOrganizationTypeFilter(value: string): void {
+    this.organizationTypeFilter.set(value as AdminOrgType | '');
+  }
+
+  setOrganizationStatusFilter(value: string): void {
+    this.organizationStatusFilter.set(value as AdminVerificationStatus | '');
+  }
+
+  setOrganizationDraftFilter(value: string): void {
+    this.organizationDraftFilter.set(value as '' | 'draft' | 'submitted');
   }
 
   loadDonations(page = 1): void {
@@ -522,6 +609,8 @@ export class AdminDashboardComponent implements OnInit {
       this.service.getDonationRecords({
         page,
         page_size: 20,
+        search: this.donationSearch().trim() || undefined,
+        status: this.donationStatusFilter() || undefined,
       }),
     ).subscribe({
       next: (response) => {
@@ -534,6 +623,20 @@ export class AdminDashboardComponent implements OnInit {
         this.donationsLoading.set(false);
       },
     });
+  }
+
+  applyDonationFilters(): void {
+    this.loadDonations(1);
+  }
+
+  clearDonationFilters(): void {
+    this.donationSearch.set('');
+    this.donationStatusFilter.set('');
+    this.loadDonations(1);
+  }
+
+  setDonationStatusFilter(value: string): void {
+    this.donationStatusFilter.set(value as AdminDonationStatus | '');
   }
 
   loadRequests(page = 1): void {
@@ -549,6 +652,8 @@ export class AdminDashboardComponent implements OnInit {
       this.service.getRequestRecords({
         page,
         page_size: 20,
+        search: this.requestSearch().trim() || undefined,
+        status: this.requestStatusFilter() || undefined,
       }),
     ).subscribe({
       next: (response) => {
@@ -561,6 +666,20 @@ export class AdminDashboardComponent implements OnInit {
         this.requestsLoading.set(false);
       },
     });
+  }
+
+  applyRequestFilters(): void {
+    this.loadRequests(1);
+  }
+
+  clearRequestFilters(): void {
+    this.requestSearch.set('');
+    this.requestStatusFilter.set('');
+    this.loadRequests(1);
+  }
+
+  setRequestStatusFilter(value: string): void {
+    this.requestStatusFilter.set(value as AdminRequestStatus | '');
   }
 
   getApprovalBlockers(): string[] {
