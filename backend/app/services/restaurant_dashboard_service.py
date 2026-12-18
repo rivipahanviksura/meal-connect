@@ -29,9 +29,28 @@ def get_restaurant_dashboard(
 
     counts = dict(db.execute(statement).all())
 
+    recent_statement = (
+        select(Donation)
+        .where(Donation.organization_id == organization_id)
+        .order_by(Donation.created_at.desc(), Donation.donation_id.desc())
+        .limit(5)
+    )
+    recent_donations = [
+        RestaurantDonationRecord.model_validate(donation)
+        for donation in db.scalars(recent_statement)
+    ]
+
     return RestaurantDashboardResponse(
         data=RestaurantDonationStatistics(
             total=sum(counts.values()),
+            active=sum(
+                counts.get(status, 0)
+                for status in (
+                    DonationStatus.available,
+                    DonationStatus.partially_allocated,
+                    DonationStatus.fully_allocated,
+                )
+            ),
             draft=counts.get(DonationStatus.draft, 0),
             available=counts.get(DonationStatus.available, 0),
             partially_allocated=counts.get(
@@ -43,7 +62,8 @@ def get_restaurant_dashboard(
             collected=counts.get(DonationStatus.collected, 0),
             expired=counts.get(DonationStatus.expired, 0),
             cancelled=counts.get(DonationStatus.cancelled, 0),
-        )
+        ),
+        recent_donations=recent_donations,
     )
 
 
@@ -67,13 +87,18 @@ def list_restaurant_donations(
 
     offset = (filters.page - 1) * filters.page_size
 
+    sort_column = {
+        "created_at": Donation.created_at,
+        "pickup_deadline": Donation.pickup_deadline,
+    }[filters.sort.lstrip("-")]
+    sort_expression = (
+        sort_column.desc() if filters.sort.startswith("-") else sort_column.asc()
+    )
+
     statement = (
         select(Donation)
         .where(*conditions)
-        .order_by(
-            Donation.created_at.desc(),
-            Donation.donation_id.desc(),
-        )
+        .order_by(sort_expression, Donation.donation_id.desc())
         .offset(offset)
         .limit(filters.page_size)
     )
