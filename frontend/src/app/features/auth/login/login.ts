@@ -39,6 +39,12 @@ export class Login {
 
   private feedbackGeneration = this.navigationSession.sessionGeneration();
 
+  // Busy flags belong to the generation that started each operation.
+  // Old requests may still finish, but must never release a newer operation.
+  private loginGeneration: number | null = null;
+  private uploadGeneration: number | null = null;
+  private resubmitGeneration: number | null = null;
+
   readonly canViewProfile = computed(() =>
     this.navigationSession.isAuthenticated() &&
     this.navigationSession.accessToken() !== null &&
@@ -46,6 +52,7 @@ export class Login {
   );
 
   viewOrganizationProfile(): void {
+    this.syncSessionFeedback();
     if (
       this.navigationSession.expireSessionIfNeeded() ||
       !this.canViewProfile() ||
@@ -66,6 +73,7 @@ export class Login {
   private readonly rejectedApplication = signal<{
     id: number;
     accessToken: string;
+    generation: number;
   } | null>(null);
 
   readonly canResubmit = computed(() => {
@@ -73,6 +81,7 @@ export class Login {
 
     return (
       application !== null &&
+      this.navigationSession.sessionGeneration() === application.generation &&
       this.permissions.canResubmitApplication() &&
       this.navigationSession.accessToken() === application.accessToken
     );
@@ -103,6 +112,18 @@ export class Login {
     if (generation !== this.feedbackGeneration) {
       this.feedbackGeneration = generation;
       this.clearAccountFeedback();
+      if (this.loginGeneration !== generation) {
+        this.loginGeneration = null;
+        this.isSubmitting.set(false);
+      }
+      if (this.uploadGeneration !== generation) {
+        this.uploadGeneration = null;
+        this.isUploadingCorrection.set(false);
+      }
+      if (this.resubmitGeneration !== generation) {
+        this.resubmitGeneration = null;
+        this.isResubmitting.set(false);
+      }
     }
   }
 
@@ -116,6 +137,7 @@ export class Login {
   }
 
   submit(): void {
+    this.syncSessionFeedback();
     if (this.isSubmitting() || this.isResubmitting() || this.isUploadingCorrection()) {
       return;
     }
@@ -129,9 +151,11 @@ export class Login {
 
     const { email, password } = this.form.getRawValue();
 
-    this.isSubmitting.set(true);
     this.navigationSession.setLoading();
     let generation = this.navigationSession.sessionGeneration();
+    this.loginGeneration = generation;
+    this.syncSessionFeedback();
+    this.isSubmitting.set(true);
 
     const loginStartedAt = Date.now();
 
@@ -179,7 +203,9 @@ export class Login {
             data.expires_in,
             loginStartedAt,
           );
+          // Session establishment is an intentional transition within this login.
           generation = this.navigationSession.sessionGeneration();
+          this.loginGeneration = generation;
           this.syncSessionFeedback();
 
           if (!this.navigationSession.isAuthenticated()) {
@@ -255,6 +281,7 @@ export class Login {
                 this.rejectedApplication.set({
                   id: application.application_id,
                   accessToken: data.access_token,
+                  generation,
                 });
               }
 
@@ -277,7 +304,12 @@ export class Login {
           );
         }),
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.isSubmitting.set(false)),
+        finalize(() => {
+          if (this.loginGeneration === generation) {
+            this.loginGeneration = null;
+            this.isSubmitting.set(false);
+          }
+        }),
       )
       .subscribe({
         next: (message) => this.loginMessage.set(message),
@@ -338,6 +370,7 @@ export class Login {
   }
 
   uploadCorrection(input: HTMLInputElement, documentType: string): void {
+    this.syncSessionFeedback();
     if (!this.canResubmit()) {
       return;
     }
@@ -383,13 +416,17 @@ export class Login {
 
     this.isUploadingCorrection.set(true);
     const generation = this.navigationSession.sessionGeneration();
+    this.uploadGeneration = generation;
 
     this.registrationApi
       .uploadVerificationDocument(application.id, application.accessToken, documentType, file)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => {
-          this.isUploadingCorrection.set(false);
+          if (this.uploadGeneration === generation) {
+            this.uploadGeneration = null;
+            this.isUploadingCorrection.set(false);
+          }
         }),
       )
       .subscribe({
@@ -442,6 +479,7 @@ export class Login {
   }
 
   resubmit(): void {
+    this.syncSessionFeedback();
     if (!this.canResubmit()) {
       return;
     }
@@ -460,12 +498,18 @@ export class Login {
     this.resubmitError.set(null);
     this.isResubmitting.set(true);
     const generation = this.navigationSession.sessionGeneration();
+    this.resubmitGeneration = generation;
 
     this.registrationApi
       .resubmitApplication(application.id, application.accessToken)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.isResubmitting.set(false)),
+        finalize(() => {
+          if (this.resubmitGeneration === generation) {
+            this.resubmitGeneration = null;
+            this.isResubmitting.set(false);
+          }
+        }),
       )
       .subscribe({
         next: (response) => {
@@ -571,7 +615,11 @@ export class Login {
   readonly canContinueApplication = computed(() => {
     const context = this.applicationResume.context();
 
-    if (!context || this.navigationSession.accessToken() !== context.accessToken) {
+    if (
+      !context ||
+      this.navigationSession.sessionGeneration() !== this.feedbackGeneration ||
+      this.navigationSession.accessToken() !== context.accessToken
+    ) {
       return false;
     }
 
@@ -581,6 +629,7 @@ export class Login {
   });
 
   continueApplication(): void {
+    this.syncSessionFeedback();
     if (this.canContinueApplication()) {
       void this.router.navigateByUrl('/register');
     }
