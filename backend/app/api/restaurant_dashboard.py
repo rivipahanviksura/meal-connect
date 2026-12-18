@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
-    get_current_organization,
+    get_current_restaurant_organization,
     require_roles,
 )
 from app.db.models.organization import Organization
@@ -32,13 +32,18 @@ router = APIRouter(
 @router.get(
     "/dashboard",
     response_model=RestaurantDashboardResponse,
+    summary="Get Restaurant dashboard summary",
+    description=(
+        "Returns persisted donation counts and the five most recently "
+        "updated donations for the authenticated, verified Restaurant."
+    ),
 )
 def restaurant_dashboard(
     current_user: User = Depends(
         require_roles(UserRole.business_staff)
     ),
     organization: Organization = Depends(
-        get_current_organization
+        get_current_restaurant_organization
     ),
     db: Session = Depends(get_db),
 ) -> RestaurantDashboardResponse:
@@ -52,6 +57,11 @@ def restaurant_dashboard(
 @router.get(
     "/donations",
     response_model=RestaurantDonationListResponse,
+    summary="List the authenticated Restaurant's donations",
+    description=(
+        "Returns only donations owned by the authenticated, verified "
+        "Restaurant. Supports status filtering, sorting and bounded pagination."
+    ),
 )
 def restaurant_donations(
     filters: Annotated[RestaurantDonationQuery, Query()],
