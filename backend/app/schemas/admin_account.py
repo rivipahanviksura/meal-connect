@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import DatabaseText
+
 
 AccountStatusInput = Literal["active", "suspended"]
 
@@ -11,7 +13,7 @@ class AdminAccountStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     account_status: AccountStatusInput
-    reason: str = Field(min_length=10, max_length=2000)
+    reason: DatabaseText = Field(min_length=10, max_length=2000)
 
 
 class AdminAccount(BaseModel):

@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.common import DatabaseText
+
 
 class AdminApproveRequest(BaseModel):
     model_config = ConfigDict(
@@ -10,7 +12,7 @@ class AdminApproveRequest(BaseModel):
         str_strip_whitespace=True,
     )
 
-    comment: str | None = Field(
+    comment: DatabaseText | None = Field(
         default=None,
         max_length=2000,
     )
@@ -22,7 +24,7 @@ class AdminRejectRequest(BaseModel):
         str_strip_whitespace=True,
     )
 
-    reason: str = Field(
+    reason: DatabaseText = Field(
         min_length=10,
         max_length=2000,
     )
@@ -34,7 +36,7 @@ class AdminCorrectionRequest(BaseModel):
         str_strip_whitespace=True,
     )
 
-    reason: str = Field(
+    reason: DatabaseText = Field(
         min_length=10,
         max_length=2000,
     )
@@ -76,7 +78,7 @@ class AdminDecisionRequest(BaseModel):
         "request_corrections",
     ]
 
-    review_note: str = Field(
+    review_note: DatabaseText = Field(
         min_length=10,
         max_length=2000,
     )
@@ -95,7 +97,7 @@ class AdminDocumentReviewRequest(BaseModel):
     )
 
     decision: Literal["approved", "rejected"]
-    review_note: str = Field(min_length=10, max_length=2000)
+    review_note: DatabaseText = Field(min_length=10, max_length=2000)
 
 
 class AdminDocumentReviewData(BaseModel):
