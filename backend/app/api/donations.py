@@ -19,6 +19,7 @@ from app.schemas.donation import (
     DonationListResponse,
     DonationResponse,
     DonationCancellation,
+    DonationPublish,
     DonationUpdate,
     DonationDetailResponse
 )
@@ -196,6 +197,7 @@ def cancel_donation_listing(
 )
 def publish_donation_listing(
     donation_id: DonationId,
+    body: DonationPublish | None = None,
     current_user: User = Depends(
         require_roles(UserRole.business_staff)
     ),

@@ -9,6 +9,10 @@ from app.db.models.donation import Donation, DonationStatus
 from app.db.models.donation_request import DonationRequest, RequestStatus
 from app.db.models.pickup import Pickup
 from app.schemas.donation import DonationCreate, DonationUpdate
+from app.services.donation_edit_cancel_service import (
+    has_active_pickups,
+    has_active_requests,
+)
 from app.services.donation_listing_audit import record_listing_update
 from app.services.status_history_service import record_status_change
 
@@ -145,6 +149,15 @@ def update_donation(
             for field in changes
             if getattr(donation, field) != getattr(validated, field)
         ]
+
+        if ALLOCATION_SENSITIVE_FIELDS.intersection(changed_fields) and (
+            has_active_requests(db, donation_id) or has_active_pickups(db, donation_id)
+        ):
+            raise APIException(
+                409,
+                "INVALID_STATE_TRANSITION",
+                "Quantity, dates and pickup details are locked by requests or pickups.",
+            )
 
         for field in changed_fields:
             setattr(
