@@ -1,16 +1,18 @@
+
 :host {
   display: block;
   min-width: 0;
 }
 
 .admin-dashboard {
-  --green: #166534;
-  --muted: #64748b;
-  --line: #e2e8f0;
+  --green: #17663b;
+  --muted: #607268;
+  --line: #e0ebe3;
+
   display: grid;
-  gap: 1rem;
+  gap: 1.35rem;
   padding: clamp(0.75rem, 2vw, 1.5rem);
-  color: #1e293b;
+  color: #203a2d;
 }
 
 :is(.header, .records-section, .overview-section, .drawer) {
@@ -38,22 +40,40 @@ h3 {
   font-size: 1rem;
 }
 
+.page-heading h1 {
+  color: #173d2b;
+  letter-spacing: -0.025em;
+}
+
+.page-heading .muted {
+  margin-top: 0.4rem;
+  line-height: 1.5;
+}
+
 .eyebrow {
-  color: var(--green);
+  color: #197346;
   font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
+  letter-spacing: 0.09em;
   margin-bottom: 0.4rem;
 }
 
-:is(.muted, small, .overview-card h3, .overview-card span, .document-type, .document-metadata) {
+:is(
+  .muted,
+  small,
+  .overview-card h3,
+  .overview-card span,
+  .document-type,
+  .document-metadata
+) {
   color: var(--muted);
   font-size: 0.85rem;
 }
 
 nav {
   display: flex;
-  gap: 0.35rem;
+  gap: 0.3rem;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
@@ -80,7 +100,7 @@ button:disabled {
 }
 
 :is(button, input, select, textarea):focus-visible {
-  outline: 2px solid #15803d;
+  outline: 2px solid #197346;
   outline-offset: 2px;
 }
 
@@ -90,18 +110,28 @@ nav button {
   border-radius: 6px 6px 0 0;
   text-transform: capitalize;
   background: transparent;
+  padding: 0.75rem 1rem;
 }
 
 nav button[aria-selected='true'] {
-  color: var(--green);
-  background: #f0fdf4;
+  color: #145b34;
+  background: #ecf8ef;
   border-bottom-color: var(--green);
+}
+
+nav button:hover:not(:disabled):not([aria-selected='true']) {
+  background: #f4f8f5;
 }
 
 :is(.primary-action, .approve-document) {
   background: var(--green);
   border-color: var(--green);
   color: white;
+}
+
+:is(.primary-action, .approve-document):hover:not(:disabled) {
+  background: #104e2c;
+  border-color: #104e2c;
 }
 
 .reject-document {
@@ -129,6 +159,10 @@ nav button[aria-selected='true'] {
   justify-content: space-between;
 }
 
+:is(.overview-header, .records-header) h2 {
+  color: #173d2b;
+}
+
 .overview-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
@@ -153,19 +187,40 @@ nav button[aria-selected='true'] {
 
 .overview-card {
   display: grid;
-  gap: 0.35rem;
-  border-top: 3px solid #86c89b;
+  align-content: start;
+  gap: 0.5rem;
+  padding: 1.2rem;
+  border-color: #dfebe3;
+  border-top: 3px solid #62b77e;
+  background: linear-gradient(145deg, #fff, #f8fcf9);
+  box-shadow: 0 4px 14px rgba(22, 80, 45, 0.04);
+}
+
+.overview-card h3 {
+  color: #52695c;
+  font-weight: 700;
 }
 
 .overview-card strong {
-  font-size: 2rem;
+  font-size: 2.15rem;
   line-height: 1.2;
+  letter-spacing: -0.035em;
   color: var(--green);
+}
+
+.overview-card span {
+  line-height: 1.45;
+}
+
+.records-section {
+  padding: clamp(1rem, 2vw, 1.35rem);
+  border-color: #e1ebe4;
+  box-shadow: 0 3px 12px rgba(22, 80, 45, 0.035);
 }
 
 .table-container {
   overflow-x: auto;
-  border: 1px solid var(--line);
+  border: 1px solid #e1ebe4;
   border-radius: 8px;
 }
 
@@ -183,13 +238,19 @@ table {
 }
 
 th {
-  color: #475569;
+  background: #f3f8f4;
+  color: #4c6355;
   font-size: 0.75rem;
+  letter-spacing: 0.015em;
   white-space: nowrap;
 }
 
 tbody tr:last-child td {
   border-bottom: 0;
+}
+
+tbody tr:hover {
+  background: #f7fbf8;
 }
 
 :is(.record-status, .account-status) {
@@ -233,6 +294,7 @@ tbody tr:last-child td {
 .empty-state {
   color: var(--muted);
   text-align: center;
+  background: #f8fafc;
 }
 
 .pagination {
@@ -269,7 +331,6 @@ tbody tr:last-child td {
 
 :is(
   th,
-  .empty-state,
   .document-review-panel,
   .moderation-panel,
   .approval-checklist,
@@ -299,65 +360,11 @@ tbody tr:last-child td {
   justify-self: end;
 }
 
-@media (max-width: 600px) {
-  .filters > * {
-    flex: 1 1 100%;
-  }
-
-  .pagination {
-    justify-content: center;
-  }
-
-  :is(th, td) {
-    padding: 0.55rem;
-  }
+button:not(.primary-action):not(.approve-document):not(.reject-document):not(:disabled):not([role='tab']):hover {
+  border-color: #93bda1;
 }
 
-/* Dashboard visual refinements */
-.admin-dashboard {
-  --green: #17663b;
-  --muted: #607268;
-  --line: #e0ebe3;
-  gap: 1.35rem;
-  color: #203a2d;
-}
-.header { gap: 1.35rem; }
-.page-heading h1 { color: #173d2b; letter-spacing: -0.025em; }
-.page-heading .muted { margin-top: .4rem; line-height: 1.5; }
-.eyebrow { color: #197346; letter-spacing: .09em; }
-nav { gap: .3rem; }
-nav button { padding: .75rem 1rem; }
-nav button:hover:not(:disabled):not([aria-selected='true']) { background: #f4f8f5; }
-nav button[aria-selected='true'] { background: #ecf8ef; color: #145b34; }
-.overview-grid { gap: 1rem; }
-.overview-card {
-  align-content: start;
-  gap: .5rem;
-  padding: 1.2rem;
-  border-color: #dfebe3;
-  border-top: 3px solid #62b77e;
-  background: linear-gradient(145deg, #ffffff, #f8fcf9);
-  box-shadow: 0 4px 14px rgba(22, 80, 45, .04);
-}
-.overview-card h3 { color: #52695c; font-weight: 700; }
-.overview-card strong { font-size: 2.15rem; letter-spacing: -.035em; }
-.overview-card span { line-height: 1.45; }
-.records-section { padding: clamp(1rem, 2vw, 1.35rem); border-color: #e1ebe4; box-shadow: 0 3px 12px rgba(22, 80, 45, .035); }
-:is(.overview-header, .records-header) h2 { color: #173d2b; }
-.table-container { border-color: #e1ebe4; }
-th { background: #f3f8f4; color: #4c6355; letter-spacing: .015em; }
-tbody tr:hover { background: #f7fbf8; }
-:is(.primary-action, .approve-document):hover:not(:disabled) { background: #104e2c; border-color: #104e2c; }
-button:not(.primary-action):not(.approve-document):not(.reject-document):not(:disabled):not([role='tab']):hover { border-color: #93bda1; }
-:is(input, select, textarea):focus-visible { outline-color: #197346; }
-@media (max-width: 600px) {
-  .admin-dashboard { gap: 1rem; padding: .5rem; }
-  nav button { padding: .65rem .75rem; }
-  .overview-card { padding: 1rem; }
-}
-
-
-/* MEAL-145 History Table */
+/* MEAL-145 Administrative History */
 
 .history-table {
   min-width: 740px;
@@ -436,4 +443,31 @@ button:not(.primary-action):not(.approve-document):not(.reject-document):not(:di
 .history-reason details p {
   margin-top: 0.5rem;
   white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+  .admin-dashboard {
+    gap: 1rem;
+    padding: 0.5rem;
+  }
+
+  .filters > * {
+    flex: 1 1 100%;
+  }
+
+  .pagination {
+    justify-content: center;
+  }
+
+  nav button {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .overview-card {
+    padding: 1rem;
+  }
+
+  :is(th, td) {
+    padding: 0.55rem;
+  }
 }
