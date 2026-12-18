@@ -316,7 +316,7 @@ describe('App - MEAL-71 and MEAL-72 Integration', () => {
         fixture.detectChanges();
         await fixture.whenStable();
       }
-      return { session, router, navigate, refresh };
+      return { fixture, session, router, navigate, refresh };
     }
 
     it.each([
@@ -346,6 +346,97 @@ describe('App - MEAL-71 and MEAL-72 Integration', () => {
       await refresh({ ...next });
       expect(router.url).toBe(url);
       expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it.each(['cancelled', 'rejected'])('falls back to home on a %s redirect', async failure => {
+      const { fixture, router, navigate, refresh } = await openPage('/restaurant/requests', restaurant);
+      if (failure === 'cancelled') {
+        navigate.mockResolvedValueOnce(false);
+      } else {
+        navigate.mockRejectedValueOnce(new Error('Navigation failed'));
+      }
+      await refresh(draft);
+      expect(navigate.mock.calls.map(([url]) => url)).toEqual(['/unauthorized', '/']);
+      await navigate.mock.results[1].value;
+      await fixture.whenStable();
+      expect(router.url).toBe('/');
+      expect(fixture.nativeElement.querySelector('router-outlet')).not.toBeNull();
+    });
+
+    it('recovers from a real router cancellation without repeating the denied navigation', async () => {
+      const { fixture, router, navigate, refresh } = await openPage('/restaurant/requests', restaurant);
+      router.config.unshift({ path: 'unauthorized', component: Header, canActivate: [() => false] });
+      await refresh(draft);
+      await fixture.whenStable();
+      expect(router.url).toBe('/');
+      expect(navigate).toHaveBeenCalledTimes(2);
+      expect(fixture.nativeElement.querySelector('app-feature-unavailable')).toBeNull();
+    });
+
+    it('does not override newer navigation when a stale redirect fails', async () => {
+      const { fixture, router, navigate, refresh } = await openPage('/restaurant/requests', restaurant);
+      let finish!: (value: boolean) => void;
+      const delayed = new Promise<boolean>(resolve => { finish = resolve; });
+      navigate.mockReturnValueOnce(delayed);
+      await refresh(draft);
+      await router.navigateByUrl('/login');
+      await fixture.whenStable();
+      finish(false);
+      await delayed;
+      await fixture.whenStable();
+      expect(router.url).toBe('/login');
+      expect(navigate).toHaveBeenCalledTimes(2);
+    });
+
+    it('removes protected content if both redirects fail and does not loop', async () => {
+      const { fixture, navigate, refresh } = await openPage('/restaurant/requests', restaurant);
+      navigate.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Home unavailable'));
+      await refresh(draft);
+      await refresh({ ...draft });
+      expect(navigate).toHaveBeenCalledTimes(2);
+      expect(fixture.nativeElement.querySelector('router-outlet')).toBeNull();
+      expect(fixture.nativeElement.querySelector('main a')).not.toBeNull();
+      await refresh(restaurant);
+      expect(fixture.nativeElement.querySelector('router-outlet')).not.toBeNull();
+    });
+
+    it.each([true, false])('rechecks after pending navigation settles (%s)', async allowed => {
+      const { fixture, session, router, navigate } = await openPage('/restaurant/requests', restaurant);
+      let settle!: (value: boolean) => void;
+      let entered!: () => void;
+      const started = new Promise<void>(resolve => { entered = resolve; });
+      const decision = new Promise<boolean>(resolve => { settle = resolve; });
+      router.config.unshift({
+        path: 'pending-public',
+        component: Header,
+        canActivate: [() => { entered(); return decision; }],
+      });
+      const pending = router.navigateByUrl('/pending-public');
+      await started;
+      session.setAuthenticatedAccount(draft);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('router-outlet')).toBeNull();
+      expect(navigate).toHaveBeenCalledTimes(1);
+      settle(allowed);
+      await pending;
+      await fixture.whenStable();
+      expect(router.url).toBe(allowed ? '/pending-public' : '/unauthorized');
+      expect(fixture.nativeElement.querySelector('router-outlet')).not.toBeNull();
+    });
+
+    it('clears revoked admin credentials and leaves the dashboard on a forbidden refresh', async () => {
+      const { fixture, router, session } = await openPage('/admin/dashboard', {
+        role: 'admin', userId: 5, isActive: true,
+      });
+      const http = TestBed.inject(HttpTestingController);
+      const result = firstValueFrom(session.refreshAccountContext());
+      http.expectOne('/api/v1/auth/me').flush({}, { status: 403, statusText: 'Forbidden' });
+      expect(await result).toBe(false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(session.accessToken()).toBeNull();
+      expect(router.url).toBe('/login');
+      expect(fixture.nativeElement.querySelector('app-admin-dashboard')).toBeNull();
     });
 
     it('rechecks the displayed page after a 403 triggers an account refresh', async () => {
