@@ -11,6 +11,8 @@ The approved design draft MEAL-62 v1.3 and the existing MEAL-74 implementation d
 
 ## DEC-01 — Safe public registration (APPROVED)
 
+> **MEAL-80 supersedes the original registration fields and initial role assignment below.** Public `POST /auth/register` requires `account_type` (`business` or `ngo`). The server assigns `business_staff` or `ngo_staff` respectively at signup. A missing or invalid category, client-supplied `role` or unknown field returns `422`. Organization actions require an active account, matching active membership and Admin approval. The original decision follows for historical reference.
+
 - `POST /api/v1/auth/register` accepts **only** `first_name`, `last_name`, `email`, `password`, and optional `phone`. Reject `role`, `account_status`, `organization_id`, `membership_role` and any other unexpected properties (422).
 - The **backend** assigns `users.role = volunteer` on creation, explicitly. The MEAL-6 database model requires `role` but does **not** define a DB default; do not rely on PostgreSQL filling it in. Also write a securely hashed password, never plaintext.
 - For **Restaurant/NGO applicants only**, the existing `volunteer` enum value is a **legacy internal non-privileged placeholder** before Admin approval; **there is no public Volunteer registration/login option or volunteer pickup account** under DEC-07. No active verified membership is granted on initial account creation.
@@ -54,6 +56,8 @@ Use the existing MEAL-74 handler as the Sprint 2 contract:
 - Implement MEAL-80 role matrix before role-gated endpoint PR approval. MEAL-37/176/81 must agree on password hashing, JWT signing/validation and expiry; keep secrets in environment configuration.
 
 ## DEC-05 — Business/NGO registration with evidence and admin verification (APPROVED)
+
+> **MEAL-80 supersedes the original registration fields and initial role assignment below.** Public `POST /auth/register` requires `account_type` (`business` or `ngo`). The server assigns `business_staff` or `ngo_staff` respectively at signup. A missing or invalid category, client-supplied `role` or unknown field returns `422`. Organization actions require an active account, matching active membership and Admin approval. The original decision follows for historical reference.
 
 - Team Leader approved a **single, multi-step registration UI** for Restaurant/Business and NGO only. Selecting an organization type indicates an **application purpose only**, not a privileged role. The original `/auth/register` schema remains unchanged and rejects `role` or `account_type`; backend uses the legacy `volunteer` enum solely as a non-privileged placeholder account for a pending Restaurant/NGO application.
 - After registration/login, Business and NGO applicants complete a **draft organization application**, securely upload the required evidence, and submit it for administrative review. Separate authenticated API operations support resume/retry while presenting one registration journey to the user.
