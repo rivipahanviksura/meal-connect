@@ -105,7 +105,7 @@ All catalog entries below are **Planned** unless noted otherwise. Paths are rela
 |---|---|---|---|---|
 | `POST` | `/auth/register` | Public | `first_name`, `last_name`, `email`, `password`, `phone?`, **`account_type` (`business` or `ngo`)**; client `role` forbidden | `201` target; server maps account type to `business_staff` or `ngo_staff`; no organization privileges before approval; **MEAL-74 schema update required** |
 | `POST` | `/auth/login` | Public | `email`, `password` | `200`; `access_token`, `token_type: bearer`, `expires_in`, user summary; invalid credentials → `401` |
-| `GET` | `/users/me` | Authenticated | — | `200`; user profile, no `password_hash` |
+| `GET` | `/auth/me` | Active user with a Bearer token | — | `200` Account context in `data` with `user_id`, `role`, `account_status`, `is_active`, `organization_id`, `organization_type`, `membership_status`, `membership_role`, `membership_active`, `verification_status`, `application_status` and `can_access_organization_features`. No name, email or password hash. Missing or invalid token returns `401`. |
 
 **APPROVED DEC-01 / DEC-05 / DEC-06 / DEC-07 — registration and organization application:** The public UI offers **Restaurant/Business** or **NGO/Charity** only. There is **no public Volunteer or Admin signup**. The existing MEAL-74 `UserCreate` request currently lacks `account_type`; the approved target adds a validated public applicant category to `/auth/register`, not a client-selected `role`. The current Pydantic schema must be updated before implementation; clients may not assign or elevate roles. The Angular registration wizard proceeds through account, organization, documents, and review/submit operations; an unfinished application can be resumed. Exactly one authorized login account is permitted per organization, and no organization-specific privileges activate before Admin approval.
 
@@ -460,6 +460,74 @@ Example `200` response:
 Errors follow the canonical error envelope. The endpoint is read-only and does not change history or lifecycle state.
 
 Reports must derive from durable DB records. **Do not sum incompatible quantity units**, e.g., `kg` and `portions`. `status_history` and `notifications` polymorphic references must be validated server-side.
+
+### 4.8 Account, food safety and administration reference
+
+The examples use fictional records. Each request is independent. For protected routes send `Authorization: Bearer <access_token>`. Use positive integer IDs in paths. Send JSON writes with `Content-Type: application/json` and only the fields shown. Required reasons and review notes must contain 10–2,000 characters after trimming. Admins cannot review submissions they made or organizations they belong to.
+
+| Method | Path relative to `/api/v1` | Allowed caller |
+|---|---|---|
+| `GET` | `/food-safety/{location}` | Public, no token required |
+
+#### `GET /api/v1/auth/me`
+
+**Access** — Active `admin`, `business_staff` or `ngo_staff`.
+
+**Request** — No body. Send the current session token. No query parameters.
+
+**200 OK** — Account context for the caller. An admin has no organization context. For staff, use the returned access flag to display organization features.
+
+```json
+{
+  "data": {
+    "user_id": 7,
+    "role": "admin",
+    "account_status": "active",
+    "is_active": true,
+    "organization_id": null,
+    "organization_type": null,
+    "membership_status": null,
+    "membership_role": null,
+    "membership_active": false,
+    "verification_status": null,
+    "application_status": null,
+    "can_access_organization_features": false
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive account or unsupported role, `500` account context lookup failed.
+
+#### `GET /api/v1/food-safety/{location}`
+
+**Access** — Public, no token required.
+
+**Request** — No body. Use `donation_creation`, `donation_details` or `pickup` as the location. Example request `GET /api/v1/food-safety/pickup`.
+
+**200 OK** — The response contains the title and message directly, without a `data` wrapper.
+
+```json
+{
+  "title": "Safe Food Collection",
+  "message": "Follow the provided handling and storage instructions during collection. Do not collect food if its safety is in doubt. Meal Connect does not certify food safety."
+}
+```
+
+**Errors** — `404` unknown location.
+
+#### Example error for an unknown food safety location
+
+`GET /api/v1/food-safety/unknown` returns `404 Not Found`.
+
+```json
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Guidance not found",
+    "fields": []
+  }
+}
+```
 
 ## 5. Canonical statuses and DB constraints
 
