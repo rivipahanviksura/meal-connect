@@ -126,7 +126,8 @@ def test_short_rejection_reason_is_rejected():
 from app.services.admin_verification import approve_application
 
 
-def test_approval_updates_status_and_audit():
+@pytest.mark.parametrize("note", [None, "Registration evidence reviewed and accepted."])
+def test_approval_updates_status_and_audit(note):
     db = MagicMock()
     organization = make_organization()
     submission = SimpleNamespace(submission_id=1)
@@ -150,13 +151,14 @@ def test_approval_updates_status_and_audit():
             db=db,
             application_id=10,
             admin_id=5,
-            comment="Registration evidence reviewed and accepted.",
+            comment=note,
         )
 
     assert organization.verification_status == VerificationStatus.approved
     assert organization.verified_by_user_id == 5
     assert organization.verified_at is not None
 
+    assert result.data.reason == note
     assert result.data.action == "approve"
     assert result.data.status == "verified"
 

@@ -640,7 +640,7 @@ def approve_application(
     db: Session,
     application_id: int,
     admin_id: int,
-    comment: str,
+    comment: str | None = None,
 ) -> AdminDecisionResponse:
     """
     Approve a submitted organization application.
@@ -649,13 +649,13 @@ def approve_application(
     Approval and audit records are committed atomically.
     """
 
-    comment = comment.strip()
+    comment = (comment or "").strip() or None
 
-    if len(comment) < 10 or len(comment) > 2000:
+    if comment is not None and not 10 <= len(comment) <= 2000:
         raise APIException(
             status_code=422,
             code="VALIDATION_ERROR",
-            message="Approval review notes are required.",
+            message="Approval notes must contain 10 to 2000 characters when provided.",
             fields=[
                 {
                     "field": "comment",
