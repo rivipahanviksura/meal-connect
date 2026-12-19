@@ -809,7 +809,9 @@
               <option value="rejected">Reject</option>
             </select>
 
-            <label for="organization-review-note"> Review note (10–2000 characters) </label>
+            <label for="organization-review-note">
+              Review note ({{ decision() === 'approved' ? 'optional, ' : 'required, ' }}10–2000 characters)
+            </label>
 
             <textarea
               id="organization-review-note"
@@ -841,8 +843,7 @@
                   decisionSubmitting() ||
                   documentReviewSubmitting() ||
                   selectedDocument() !== null ||
-                  note().trim().length < 10 ||
-                  note().trim().length > 2000 ||
+                  !decisionNoteValid() ||
                   (decision() === 'approved' && !canApproveApplication())
                 "
               >

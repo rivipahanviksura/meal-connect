@@ -616,6 +616,30 @@ describe('AdminDashboardComponent', () => {
     httpMock.verify();
   });
 
+  it('submits eligible approvals without a blank review note', () => {
+    component.detail.set(eligibleBakeryApplication);
+    component.decision.set('approved');
+    component.note.set('  ');
+    component.prepareDecision();
+    expect(component.confirming()).toBe(true);
+    component.submitDecision();
+    const request = httpMock.expectOne(organizationDecisionUrl);
+    expect(request.request.body).toEqual({ decision: 'approved' });
+    request.flush({}, { status: 409, statusText: 'Conflict' });
+  });
+
+  it('requires a note for rejection and correction requests', () => {
+    component.detail.set(pendingApplication);
+    for (const decision of ['rejected', 'request_corrections'] as const) {
+      component.decision.set(decision);
+      component.note.set('  ');
+      component.prepareDecision();
+      expect(component.confirming()).toBe(false);
+      expect(component.decisionError()).toContain('10 and 2000');
+    }
+    httpMock.expectNone(organizationDecisionUrl);
+  });
+
   it('validates review note length and submits decision', () => {
     component.detail.set(eligibleBakeryApplication);
     component.decision.set('approved');

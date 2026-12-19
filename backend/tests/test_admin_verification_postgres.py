@@ -318,7 +318,8 @@ def test_real_postgres_approval_requires_valid_comment(db):
     assert organization.verified_at is None
 
 
-def test_real_postgres_successful_approval(db):
+@pytest.mark.parametrize("note", [None, "Registration documents reviewed and accepted."])
+def test_real_postgres_successful_approval(db, note):
     application_id, admin_id = create_test_application(db)
 
     submission = db.scalar(
@@ -385,9 +386,10 @@ def test_real_postgres_successful_approval(db):
         db=db,
         application_id=application_id,
         admin_id=admin_id,
-        comment="Registration documents reviewed and accepted.",
+        comment=note,
     )
 
+    assert result.data.reason == note
     assert result.data.action == "approve"
     assert result.data.status == "verified"
     assert result.data.reviewed_by_user_id == admin_id
@@ -408,6 +410,7 @@ def test_real_postgres_successful_approval(db):
     )
 
     assert verification is not None
+    assert verification.review_note == note
     assert verification.decision == VerificationStatus.approved
     assert verification.reviewed_by_user_id == admin_id
 
@@ -421,6 +424,7 @@ def test_real_postgres_successful_approval(db):
     )
 
     assert history is not None
+    assert history.change_reason == note
     assert history.changed_by_user_id == admin_id
 
 

@@ -53,7 +53,9 @@ Any changes to canonical API request fields, endpoint paths, or onboarding behav
 | Review organization applications | Deny | Deny | Allow |
 | Approve/reject organization | Deny | Deny | Allow |
 | Create and manage own donations | Allow after approval | Deny | Deny |
-| Browse available donations | Deny | Allow after approval | Deny |
+| Browse available donations via `GET /donations` | Deny | Allow after approval | Deny |
+| List own donations via `GET /restaurant/donations` | Own restaurant only | Deny | Deny |
+| View `GET /donations/{donation_id}` | Own donations only | Only donations eligible for browsing | Deny |
 | Submit donation requests | Deny | Allow after approval | Deny |
 | Approve/reject donation requests | Allow for owned donations | Deny | Deny |
 | Receive/regenerate pickup PIN | Deny | Allow for own approved requests | Deny |
@@ -76,6 +78,16 @@ Protected operations must enforce:
 Admin operations require an authenticated, active Admin account and explicit Admin permission. An organization membership is not required for Admin.
 
 Client-provided role, organization ID, or user ID must never be trusted as authorization evidence.
+
+### Donation visibility under `/api/v1`
+
+All three routes require an active account, the correct staff role and exactly one active membership with a permitted membership role in an approved organization. The server derives the organization from that membership.
+
+- **NGO staff** can browse and open donations from approved restaurants and bakeries when the status is `available` or `partially_allocated`, the remaining quantity is positive and `available_from <= now < pickup_deadline`. The same restrictions apply to the list and its total count.
+- **Restaurant staff** can list only their own organization's donations. The detail route also allows approved bakery staff to open their own donations. Bakery staff cannot use the restaurant list. Owner access to detail is independent of NGO visibility.
+- **Admins** use the separate `GET /admin/donations` route for administrative records.
+
+Missing or invalid credentials return `401`. A failed role, membership or approval check returns `403`. For an otherwise authorized caller, a missing or out-of-scope donation ID returns `404`.
 
 ## 4. Pending and Rejected Organizations
 

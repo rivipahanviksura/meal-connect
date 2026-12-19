@@ -12,6 +12,7 @@ import {
   AdminDataResponse,
   AdminDecisionData,
   AdminDecisionPayload,
+  validDecisionNote,
   AdminDocumentReviewData,
   AdminDocumentReviewPayload,
   AdminDonationQuery,
@@ -84,7 +85,7 @@ export class AdminDashboardService {
     applicationId: number,
     payload: AdminDecisionPayload,
   ): Observable<AdminDecisionData> {
-    const note = payload.review_note.trim();
+    const note = payload.review_note?.trim() ?? '';
 
     if (!Number.isSafeInteger(applicationId) || applicationId <= 0) {
       return throwError(() => new Error('Invalid application ID.'));
@@ -98,7 +99,7 @@ export class AdminDashboardService {
       return throwError(() => new Error('Invalid application decision.'));
     }
 
-    if (note.length < 10 || note.length > 2000) {
+    if (!validDecisionNote(payload.decision, note)) {
       return throwError(() => new Error('Review note must be between 10 and 2000 characters.'));
     }
 
@@ -108,7 +109,7 @@ export class AdminDashboardService {
           `${this.baseUrl}/${applicationId}/decision`,
           {
             decision: payload.decision,
-            review_note: note,
+            ...(note ? { review_note: note } : {}),
           },
           { headers },
         )
