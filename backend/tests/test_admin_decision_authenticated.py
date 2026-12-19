@@ -162,3 +162,28 @@ def test_admin_invalid_decision_returns_422(client):
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize("fields", [{}, {"review_note": None}, {"review_note": "  "}])
+def test_approval_without_note(client, fields):
+    override_user()
+    result = make_decision_response("approve", "verified")
+    result.data.reason = None
+    with patch("app.api.admin_verification.approve_application", return_value=result) as approve:
+        response = client.post(DECISION_URL, json={"decision": "approved", **fields})
+    assert response.status_code == 200
+    assert approve.call_args.kwargs["comment"] is None
+
+
+@pytest.mark.parametrize("decision", ["rejected", "request_corrections"])
+@pytest.mark.parametrize("fields", [{}, {"review_note": None}, {"review_note": "  "}])
+def test_negative_decision_requires_note(client, decision, fields):
+    override_user()
+    assert client.post(DECISION_URL, json={"decision": decision, **fields}).status_code == 422
+
+
+@pytest.mark.parametrize("note", [" short ", "a" * 2001])
+def test_invalid_nonempty_approval_note(client, note):
+    override_user()
+    response = client.post(DECISION_URL, json={"decision": "approved", "review_note": note})
+    assert response.status_code == 422

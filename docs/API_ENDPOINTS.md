@@ -164,7 +164,13 @@ The **user-facing registration is one wizard** (choose Restaurant or NGO → acc
 | `POST` | `/organization-applications/{application_id}/resubmit` | Owning applicant after rejection | Corrected fields through the corrections endpoint when needed; corrected verification evidence remains mandatory | `200` pending verification; preserve previous decision/audit trail |
 | `GET` | `/admin/organization-applications` | Admin | `status?`, pagination | `200` paginated review queue, no public document URLs |
 | `GET` | `/admin/organization-applications/{application_id}/documents/{document_id}` | Admin | — | `200` authenticated document streaming, restrictive headers, no public/static URL |
-| `POST` | `/admin/organization-applications/{application_id}/decision` | Admin | `decision: approved|rejected`, `review_note` (required when rejected) | `200` approval/rejection result; update verification/history and organization-membership authorization **transactionally**; never elevate role from a client field |
+| `POST` | `/admin/organization-applications/{application_id}/decision` | Admin | `decision` must be `approved`, `rejected` or `request_corrections`. Only approval allows an optional `review_note`. | `200` Record the decision and audit history atomically. Never elevate a role from a client field. |
+
+**Organization decision notes**
+
+- For `approved`, the client may omit `review_note`, send `null` or leave it blank. The server stores a null note and still records the reviewer, timestamp and decision. All evidence and approval checks still apply.
+- For `rejected` and `request_corrections`, a missing, null or blank note returns `422`.
+- For all three decisions, a nonblank note must contain 10–2,000 characters after trimming. Invalid lengths return `422`. Individual document reviews still require a note.
 
 **Example: create application** (after account registration and login):
 

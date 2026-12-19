@@ -87,6 +87,8 @@ def decide_organization_application(
             comment=payload.review_note,
         )
 
+    # AdminDecisionRequest requires a note for both remaining decisions.
+    assert payload.review_note is not None
     if payload.decision == "rejected":
         return reject_application(
             db=db,

@@ -86,7 +86,12 @@ export interface AdminApplicationDetail {
 
 export interface AdminDecisionPayload {
   decision: AdminDecisionType;
-  review_note: string;
+  review_note?: string;
+}
+
+export function validDecisionNote(decision: AdminDecisionType, value = ''): boolean {
+  const length = value.trim().length;
+  return length === 0 ? decision === 'approved' : length >= 10 && length <= 2000;
 }
 
 export interface AdminSimpleRecord {
