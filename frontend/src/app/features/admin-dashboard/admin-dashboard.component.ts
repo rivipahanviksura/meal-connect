@@ -11,6 +11,7 @@ import {
   AdminApplicationDocument,
   AdminApplicationQueueItem,
   AdminDecisionType,
+  validDecisionNote,
   AdminDocumentDecision,
   AdminAccountStatus,
   AdminUserRole,
@@ -275,6 +276,7 @@ export class AdminDashboardComponent implements OnInit {
   readonly typeFilter = signal<AdminOrgType | ''>('');
 
   readonly decision = signal<AdminDecisionType>('approved');
+  readonly decisionNoteValid = computed(() => validDecisionNote(this.decision(), this.note()));
   readonly note = signal('');
   readonly confirming = signal(false);
   readonly decisionSubmitting = signal(false);
@@ -1158,9 +1160,7 @@ export class AdminDashboardComponent implements OnInit {
       return;
     }
 
-    const note = this.note().trim();
-
-    if (note.length < 10 || note.length > 2000) {
+    if (!this.decisionNoteValid()) {
       this.decisionError.set('Review note must be between 10 and 2000 characters.');
 
       return;
@@ -1202,7 +1202,7 @@ export class AdminDashboardComponent implements OnInit {
       return;
     }
 
-    if (reviewNote.length < 10 || reviewNote.length > 2000) {
+    if (!this.decisionNoteValid()) {
       this.decisionError.set('Review note must be between 10 and 2000 characters.');
 
       this.confirming.set(false);
@@ -1214,7 +1214,7 @@ export class AdminDashboardComponent implements OnInit {
     this.sessionBound(
       this.service.submitDecision(application.application_id, {
         decision,
-        review_note: reviewNote,
+        ...(reviewNote ? { review_note: reviewNote } : {}),
       }),
     ).subscribe({
       next: (result) => {
