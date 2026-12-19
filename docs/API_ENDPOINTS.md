@@ -105,7 +105,7 @@ All catalog entries below are **Planned** unless noted otherwise. Paths are rela
 |---|---|---|---|---|
 | `POST` | `/auth/register` | Public | `first_name`, `last_name`, `email`, `password`, `phone?`, **`account_type` (`business` or `ngo`)**; client `role` forbidden | `201` target; server maps account type to `business_staff` or `ngo_staff`; no organization privileges before approval; **MEAL-74 schema update required** |
 | `POST` | `/auth/login` | Public | `email`, `password` | `200`; `access_token`, `token_type: bearer`, `expires_in`, user summary; invalid credentials → `401` |
-| `GET` | `/users/me` | Authenticated | — | `200`; user profile, no `password_hash` |
+| `GET` | `/auth/me` | Active user with a Bearer token | — | `200` Account context in `data` with `user_id`, `role`, `account_status`, `is_active`, `organization_id`, `organization_type`, `membership_status`, `membership_role`, `membership_active`, `verification_status`, `application_status` and `can_access_organization_features`. No name, email or password hash. Missing or invalid token returns `401`. |
 
 **APPROVED DEC-01 / DEC-05 / DEC-06 / DEC-07 — registration and organization application:** The public UI offers **Restaurant/Business** or **NGO/Charity** only. There is **no public Volunteer or Admin signup**. The existing MEAL-74 `UserCreate` request currently lacks `account_type`; the approved target adds a validated public applicant category to `/auth/register`, not a client-selected `role`. The current Pydantic schema must be updated before implementation; clients may not assign or elevate roles. The Angular registration wizard proceeds through account, organization, documents, and review/submit operations; an unfinished application can be resumed. Exactly one authorized login account is permitted per organization, and no organization-specific privileges activate before Admin approval.
 
@@ -460,6 +460,326 @@ Example `200` response:
 Errors follow the canonical error envelope. The endpoint is read-only and does not change history or lifecycle state.
 
 Reports must derive from durable DB records. **Do not sum incompatible quantity units**, e.g., `kg` and `portions`. `status_history` and `notifications` polymorphic references must be validated server-side.
+
+### 4.8 Account, food safety and administration reference
+
+The examples use fictional records. Each request is independent. For protected routes send `Authorization: Bearer <access_token>`. Use positive integer IDs in paths. Send JSON writes with `Content-Type: application/json` and only the fields shown. Required reasons and review notes must contain 10–2,000 characters after trimming. Admins cannot review submissions they made or organizations they belong to.
+
+| Method | Path relative to `/api/v1` | Allowed caller |
+|---|---|---|
+| `GET` | `/food-safety/{location}` | Public, no token required |
+| `GET` | `/admin/accounts` | Active `admin` |
+| `PATCH` | `/admin/accounts/{account_id}/status` | Active `admin` |
+| `GET` | `/admin/history` | Active `admin` |
+| `GET` | `/admin/organization-applications/{application_id}` | Active `admin` |
+| `POST` | `/admin/organization-applications/{application_id}/reject` | Active `admin` |
+| `POST` | `/admin/organization-applications/{application_id}/request-corrections` | Active `admin` |
+| `POST` | `/admin/organization-applications/{application_id}/documents/{document_id}/review` | Active `admin` |
+
+#### `GET /api/v1/auth/me`
+
+**Access** — Active `admin`, `business_staff` or `ngo_staff`.
+
+**Request** — No body. Send the current session token. No query parameters.
+
+**200 OK** — Account context for the caller. An admin has no organization context. For staff, use the returned access flag to display organization features.
+
+```json
+{
+  "data": {
+    "user_id": 7,
+    "role": "admin",
+    "account_status": "active",
+    "is_active": true,
+    "organization_id": null,
+    "organization_type": null,
+    "membership_status": null,
+    "membership_role": null,
+    "membership_active": false,
+    "verification_status": null,
+    "application_status": null,
+    "can_access_organization_features": false
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive account or unsupported role, `500` account context lookup failed.
+
+#### `GET /api/v1/food-safety/{location}`
+
+**Access** — Public, no token required.
+
+**Request** — No body. Use `donation_creation`, `donation_details` or `pickup` as the location. Example request `GET /api/v1/food-safety/pickup`.
+
+**200 OK** — The response contains the title and message directly, without a `data` wrapper.
+
+```json
+{
+  "title": "Safe Food Collection",
+  "message": "Follow the provided handling and storage instructions during collection. Do not collect food if its safety is in doubt. Meal Connect does not certify food safety."
+}
+```
+
+**Errors** — `404` unknown location.
+
+#### `GET /api/v1/admin/accounts`
+
+**Access** — Active `admin`.
+
+**Request** — No body. No query parameters.
+
+**200 OK** — All non-admin accounts ordered by user ID. This list has no pagination.
+
+```json
+{
+  "data": [
+    {
+      "user_id": 42,
+      "first_name": "Sam",
+      "last_name": "Perera",
+      "email": "sam@example.com",
+      "role": "ngo_staff",
+      "account_status": "active",
+      "created_at": "2026-11-01T08:00:00Z",
+      "updated_at": "2026-11-01T08:00:00Z"
+    }
+  ]
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller.
+
+#### `PATCH /api/v1/admin/accounts/{account_id}/status`
+
+**Access** — Active `admin`.
+
+**Request** — Use the target user ID (1 through 2⁶³−1). Send `account_status` (`active` or `suspended`) and a required `reason`. Example request `PATCH /api/v1/admin/accounts/42/status`.
+
+```json
+{
+  "account_status": "suspended",
+  "reason": "Account suspended after administrative review."
+}
+```
+
+**200 OK** — Returns the account. Repeating its current status succeeds without another history entry.
+
+```json
+{
+  "data": {
+    "user_id": 42,
+    "first_name": "Sam",
+    "last_name": "Perera",
+    "email": "sam@example.com",
+    "role": "ngo_staff",
+    "account_status": "suspended",
+    "created_at": "2026-11-01T08:00:00Z",
+    "updated_at": "2026-11-12T09:30:00Z"
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or admin target, `404` unknown account, `409` disabled account cannot be suspended directly, `422` invalid ID, status or reason.
+
+#### `GET /api/v1/admin/history`
+
+**Access** — Active `admin`.
+
+**Request** — No body. Optional query parameters are `entity_type` (`user_account`, `organization` or `organization_document`), `page` (default 1, minimum 1) and `page_size` (default 20, range 1–100). Example request `GET /api/v1/admin/history?entity_type=user_account&page=1&page_size=20`.
+
+**200 OK** — Paginated status changes made by admins for the supported entity types.
+
+```json
+{
+  "data": [
+    {
+      "status_history_id": 81,
+      "entity_type": "user_account",
+      "entity_id": 42,
+      "old_status": "active",
+      "new_status": "suspended",
+      "changed_by_user_id": 7,
+      "changed_by_name": "Alex Silva",
+      "change_reason": "Account suspended after administrative review.",
+      "changed_at": "2026-11-12T09:30:00Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller, `422` invalid filter, pagination, offset or unexpected query field.
+
+#### `GET /api/v1/admin/organization-applications/{application_id}`
+
+**Access** — Active `admin`.
+
+**Request** — No body. Use the organization ID as `application_id` (1 through 2⁶³−1). Example request `GET /api/v1/admin/organization-applications/17`.
+
+**200 OK** — Submitted application with document metadata, submission snapshots, reviews and status history. Download document content through the separate authenticated document endpoint.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "organization_id": 17,
+    "name": "Example Kitchen",
+    "organization_type": "restaurant",
+    "registration_number": "DEMO-17",
+    "contact_email": "kitchen@example.org",
+    "contact_phone": null,
+    "address_line": "12 Lake Road",
+    "city": "Colombo",
+    "district": null,
+    "registration_authority": null,
+    "registration_date": null,
+    "registration_expiry_date": null,
+    "representative_name": "Sam Perera",
+    "representative_designation": "Manager",
+    "pickup_location": null,
+    "operational_details": null,
+    "submitted_at": "2026-11-12T09:30:00Z",
+    "verification_status": "pending",
+    "documents": [
+      {
+        "document_id": 31,
+        "document_type": "registration_certificate",
+        "original_filename": "registration.pdf",
+        "content_type": "application/pdf",
+        "file_size_bytes": 20480,
+        "review_status": "pending",
+        "uploaded_at": "2026-11-12T09:20:00Z"
+      }
+    ],
+    "submissions": [
+      {
+        "submission_id": 12,
+        "submitted_at": "2026-11-12T09:30:00Z",
+        "snapshot": {
+          "organization_type": "restaurant",
+          "details": {},
+          "document_ids": {
+            "registration_certificate": 31
+          }
+        }
+      }
+    ],
+    "reviews": [],
+    "status_history": []
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller, `404` missing or unsubmitted application, `422` invalid ID.
+
+#### `POST /api/v1/admin/organization-applications/{application_id}/reject`
+
+**Access** — Active `admin`.
+
+**Request** — Send a required `reason` for the pending application. This route does not accept `review_note`. Example request `POST /api/v1/admin/organization-applications/17/reject`.
+
+```json
+{
+  "reason": "The registration certificate is invalid."
+}
+```
+
+**200 OK** — Rejects the application and records the reason.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "organization_id": 17,
+    "action": "reject",
+    "status": "rejected",
+    "reviewed_by_user_id": 7,
+    "reviewed_at": "2026-11-12T10:00:00Z",
+    "reason": "The registration certificate is invalid."
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or self-review, `404` application not found, `409` no current submission awaiting review, `422` invalid ID or body.
+
+#### `POST /api/v1/admin/organization-applications/{application_id}/request-corrections`
+
+**Access** — Active `admin`.
+
+**Request** — Send a required `reason` for the pending application. This route does not accept `review_note`. Example request `POST /api/v1/admin/organization-applications/17/request-corrections`.
+
+```json
+{
+  "reason": "Please upload a legible registration certificate."
+}
+```
+
+**200 OK** — Returns the application for correction and resubmission. The stored status is `rejected`. Use `action` to distinguish this outcome from rejection.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "organization_id": 17,
+    "action": "request_corrections",
+    "status": "rejected",
+    "reviewed_by_user_id": 7,
+    "reviewed_at": "2026-11-12T10:00:00Z",
+    "reason": "Please upload a legible registration certificate."
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or self-review, `404` application not found, `409` no current submission awaiting review, `422` invalid ID or body.
+
+#### `POST /api/v1/admin/organization-applications/{application_id}/documents/{document_id}/review`
+
+**Access** — Active `admin`.
+
+**Request** — Use a document from the current submission. Send `decision` (`approved` or `rejected`) and a required `review_note` for either decision. Example request `POST /api/v1/admin/organization-applications/17/documents/31/review`.
+
+```json
+{
+  "decision": "approved",
+  "review_note": "Registration certificate verified."
+}
+```
+
+**200 OK** — Records the individual document review. The organization still requires a separate decision.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "document_id": 31,
+    "review_status": "approved",
+    "reviewed_by_user_id": 7,
+    "reviewed_at": "2026-11-12T10:00:00Z",
+    "review_note": "Registration certificate verified."
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or self-review, `404` unknown application or document outside the submission, `409` invalid submission, stale version or previously reviewed document, `422` invalid IDs, input, organization type or document content.
+
+#### Example error for an unknown food safety location
+
+`GET /api/v1/food-safety/unknown` returns `404 Not Found`.
+
+```json
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Guidance not found",
+    "fields": []
+  }
+}
+```
 
 ## 5. Canonical statuses and DB constraints
 
