@@ -468,6 +468,9 @@ The examples use fictional records. Each request is independent. For protected r
 | Method | Path relative to `/api/v1` | Allowed caller |
 |---|---|---|
 | `GET` | `/food-safety/{location}` | Public, no token required |
+| `GET` | `/admin/accounts` | Active `admin` |
+| `PATCH` | `/admin/accounts/{account_id}/status` | Active `admin` |
+| `GET` | `/admin/history` | Active `admin` |
 
 #### `GET /api/v1/auth/me`
 
@@ -514,6 +517,99 @@ The examples use fictional records. Each request is independent. For protected r
 ```
 
 **Errors** — `404` unknown location.
+
+#### `GET /api/v1/admin/accounts`
+
+**Access** — Active `admin`.
+
+**Request** — No body. No query parameters.
+
+**200 OK** — All non-admin accounts ordered by user ID. This list has no pagination.
+
+```json
+{
+  "data": [
+    {
+      "user_id": 42,
+      "first_name": "Sam",
+      "last_name": "Perera",
+      "email": "sam@example.com",
+      "role": "ngo_staff",
+      "account_status": "active",
+      "created_at": "2026-11-01T08:00:00Z",
+      "updated_at": "2026-11-01T08:00:00Z"
+    }
+  ]
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller.
+
+#### `PATCH /api/v1/admin/accounts/{account_id}/status`
+
+**Access** — Active `admin`.
+
+**Request** — Use the target user ID (1 through 2⁶³−1). Send `account_status` (`active` or `suspended`) and a required `reason`. Example request `PATCH /api/v1/admin/accounts/42/status`.
+
+```json
+{
+  "account_status": "suspended",
+  "reason": "Account suspended after administrative review."
+}
+```
+
+**200 OK** — Returns the account. Repeating its current status succeeds without another history entry.
+
+```json
+{
+  "data": {
+    "user_id": 42,
+    "first_name": "Sam",
+    "last_name": "Perera",
+    "email": "sam@example.com",
+    "role": "ngo_staff",
+    "account_status": "suspended",
+    "created_at": "2026-11-01T08:00:00Z",
+    "updated_at": "2026-11-12T09:30:00Z"
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or admin target, `404` unknown account, `409` disabled account cannot be suspended directly, `422` invalid ID, status or reason.
+
+#### `GET /api/v1/admin/history`
+
+**Access** — Active `admin`.
+
+**Request** — No body. Optional query parameters are `entity_type` (`user_account`, `organization` or `organization_document`), `page` (default 1, minimum 1) and `page_size` (default 20, range 1–100). Example request `GET /api/v1/admin/history?entity_type=user_account&page=1&page_size=20`.
+
+**200 OK** — Paginated status changes made by admins for the supported entity types.
+
+```json
+{
+  "data": [
+    {
+      "status_history_id": 81,
+      "entity_type": "user_account",
+      "entity_id": 42,
+      "old_status": "active",
+      "new_status": "suspended",
+      "changed_by_user_id": 7,
+      "changed_by_name": "Alex Silva",
+      "change_reason": "Account suspended after administrative review.",
+      "changed_at": "2026-11-12T09:30:00Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller, `422` invalid filter, pagination, offset or unexpected query field.
 
 #### Example error for an unknown food safety location
 
