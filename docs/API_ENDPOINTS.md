@@ -471,6 +471,10 @@ The examples use fictional records. Each request is independent. For protected r
 | `GET` | `/admin/accounts` | Active `admin` |
 | `PATCH` | `/admin/accounts/{account_id}/status` | Active `admin` |
 | `GET` | `/admin/history` | Active `admin` |
+| `GET` | `/admin/organization-applications/{application_id}` | Active `admin` |
+| `POST` | `/admin/organization-applications/{application_id}/reject` | Active `admin` |
+| `POST` | `/admin/organization-applications/{application_id}/request-corrections` | Active `admin` |
+| `POST` | `/admin/organization-applications/{application_id}/documents/{document_id}/review` | Active `admin` |
 
 #### `GET /api/v1/auth/me`
 
@@ -610,6 +614,158 @@ The examples use fictional records. Each request is independent. For protected r
 ```
 
 **Errors** — `401` missing or invalid token, `403` inactive or non-admin caller, `422` invalid filter, pagination, offset or unexpected query field.
+
+#### `GET /api/v1/admin/organization-applications/{application_id}`
+
+**Access** — Active `admin`.
+
+**Request** — No body. Use the organization ID as `application_id` (1 through 2⁶³−1). Example request `GET /api/v1/admin/organization-applications/17`.
+
+**200 OK** — Submitted application with document metadata, submission snapshots, reviews and status history. Download document content through the separate authenticated document endpoint.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "organization_id": 17,
+    "name": "Example Kitchen",
+    "organization_type": "restaurant",
+    "registration_number": "DEMO-17",
+    "contact_email": "kitchen@example.org",
+    "contact_phone": null,
+    "address_line": "12 Lake Road",
+    "city": "Colombo",
+    "district": null,
+    "registration_authority": null,
+    "registration_date": null,
+    "registration_expiry_date": null,
+    "representative_name": "Sam Perera",
+    "representative_designation": "Manager",
+    "pickup_location": null,
+    "operational_details": null,
+    "submitted_at": "2026-11-12T09:30:00Z",
+    "verification_status": "pending",
+    "documents": [
+      {
+        "document_id": 31,
+        "document_type": "registration_certificate",
+        "original_filename": "registration.pdf",
+        "content_type": "application/pdf",
+        "file_size_bytes": 20480,
+        "review_status": "pending",
+        "uploaded_at": "2026-11-12T09:20:00Z"
+      }
+    ],
+    "submissions": [
+      {
+        "submission_id": 12,
+        "submitted_at": "2026-11-12T09:30:00Z",
+        "snapshot": {
+          "organization_type": "restaurant",
+          "details": {},
+          "document_ids": {
+            "registration_certificate": 31
+          }
+        }
+      }
+    ],
+    "reviews": [],
+    "status_history": []
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller, `404` missing or unsubmitted application, `422` invalid ID.
+
+#### `POST /api/v1/admin/organization-applications/{application_id}/reject`
+
+**Access** — Active `admin`.
+
+**Request** — Send a required `reason` for the pending application. This route does not accept `review_note`. Example request `POST /api/v1/admin/organization-applications/17/reject`.
+
+```json
+{
+  "reason": "The registration certificate is invalid."
+}
+```
+
+**200 OK** — Rejects the application and records the reason.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "organization_id": 17,
+    "action": "reject",
+    "status": "rejected",
+    "reviewed_by_user_id": 7,
+    "reviewed_at": "2026-11-12T10:00:00Z",
+    "reason": "The registration certificate is invalid."
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or self-review, `404` application not found, `409` no current submission awaiting review, `422` invalid ID or body.
+
+#### `POST /api/v1/admin/organization-applications/{application_id}/request-corrections`
+
+**Access** — Active `admin`.
+
+**Request** — Send a required `reason` for the pending application. This route does not accept `review_note`. Example request `POST /api/v1/admin/organization-applications/17/request-corrections`.
+
+```json
+{
+  "reason": "Please upload a legible registration certificate."
+}
+```
+
+**200 OK** — Returns the application for correction and resubmission. The stored status is `rejected`. Use `action` to distinguish this outcome from rejection.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "organization_id": 17,
+    "action": "request_corrections",
+    "status": "rejected",
+    "reviewed_by_user_id": 7,
+    "reviewed_at": "2026-11-12T10:00:00Z",
+    "reason": "Please upload a legible registration certificate."
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or self-review, `404` application not found, `409` no current submission awaiting review, `422` invalid ID or body.
+
+#### `POST /api/v1/admin/organization-applications/{application_id}/documents/{document_id}/review`
+
+**Access** — Active `admin`.
+
+**Request** — Use a document from the current submission. Send `decision` (`approved` or `rejected`) and a required `review_note` for either decision. Example request `POST /api/v1/admin/organization-applications/17/documents/31/review`.
+
+```json
+{
+  "decision": "approved",
+  "review_note": "Registration certificate verified."
+}
+```
+
+**200 OK** — Records the individual document review. The organization still requires a separate decision.
+
+```json
+{
+  "data": {
+    "application_id": 17,
+    "document_id": 31,
+    "review_status": "approved",
+    "reviewed_by_user_id": 7,
+    "reviewed_at": "2026-11-12T10:00:00Z",
+    "review_note": "Registration certificate verified."
+  }
+}
+```
+
+**Errors** — `401` missing or invalid token, `403` inactive or non-admin caller or self-review, `404` unknown application or document outside the submission, `409` invalid submission, stale version or previously reviewed document, `422` invalid IDs, input, organization type or document content.
 
 #### Example error for an unknown food safety location
 
